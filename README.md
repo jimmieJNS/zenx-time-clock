@@ -27,7 +27,7 @@ one big button to clock in or out. All times are America/New_York.
   CSV export, employee list (add / activate / deactivate).
 - **Hours only.** No pay rates, no payroll math, no emails, no PIN in v1.
 - **Tables:** `jns_time_clock_employees`, `jns_time_clock_events` (kept on
-  uninstall). Seeded with two employees; add the rest in admin.
+  uninstall). Starts with no employees — add them in Tools > Time Clock.
 
 ZX POS is recommended (the clock screen is linked from the POS home screen)
 but not required — the clock page works standalone at

@@ -45,16 +45,9 @@ class JnsTimeClockManager
             KEY event_at (event_at)
         ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4");
 
-        // Seed with the two people Jimmie named (Dec 11, 2026). More
-        // employees are added from Tools > Time Clock in admin.
-        $count = $db->Execute("SELECT COUNT(*) AS c FROM " . self::TABLE_EMPLOYEES);
-        if ((int)$count->fields['c'] === 0) {
-            foreach (['Jimmie', 'Gina'] as $i => $name) {
-                $db->Execute("INSERT INTO " . self::TABLE_EMPLOYEES . "
-                    (name, active, sort_order, date_added)
-                    VALUES ('" . zen_db_input($name) . "', 1, " . ($i + 1) . ", NOW())");
-            }
-        }
+        // No employees are seeded — the store adds its own people from
+        // Tools > Time Clock in admin. (This plugin is published for
+        // anyone to use, so it must not ship with our staff names in it.)
     }
 
     public static function employees(bool $activeOnly = true): array

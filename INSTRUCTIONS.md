@@ -13,8 +13,8 @@ standalone at `index.php?main_page=time_clock`.
 ## Install
 1. Tools > Plugin Manager, find "zenX Time Clock", click Install.
 2. The installer creates two tables (`jns_time_clock_employees`,
-   `jns_time_clock_events`), seeds employees Jimmie and Gina, and adds
-   Tools > Time Clock to the admin menu.
+   `jns_time_clock_events`), and adds Tools > Time Clock to the admin
+   menu. It starts with no employees — add them in Tools > Time Clock.
 3. Open the clock screen from the POS home screen (Time Clock button) or
    directly at `index.php?main_page=time_clock`.
 
