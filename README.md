@@ -1,0 +1,48 @@
+# zenX Time Clock
+
+Employee time clock for the POS register. Employees tap their own name and
+one big button to clock in or out. All times are America/New_York.
+
+- **Version:** v1.0.0
+- **Requires:** Zen Cart 2.2.0–2.2.2
+- **Author:** zenX
+- **Repository:** `jimmieJNS/zenx-time-clock`
+
+## Install
+
+1. Download the latest release zip from this repo's [Releases](../../releases) page.
+2. In Zen Cart admin go to **Tools > Plugin Manager**, click **Upload**, and upload the zip.
+3. Find the plugin in the list and click **Install**, then **Enable** it.
+4. Configure it as described in [INSTRUCTIONS.md](INSTRUCTIONS.md).
+
+## What it does
+
+- **Clock screen:** `index.php?main_page=time_clock`, linked from the POS
+  home screen ("Time Clock" button) when ZX POS is installed. Shows who is
+  currently clocked in and since when. No login required — it is a shared
+  register terminal; the POS staff member on duty (if any) is recorded as
+  `recorded_by`.
+- **Admin:** Tools > Time Clock — hours report by day/week (default:
+  current week, Monday–Sunday), totals per employee, open shifts flagged,
+  CSV export, employee list (add / activate / deactivate).
+- **Hours only.** No pay rates, no payroll math, no emails, no PIN in v1.
+- **Tables:** `jns_time_clock_employees`, `jns_time_clock_events` (kept on
+  uninstall). Seeded with two employees; add the rest in admin.
+
+ZX POS is recommended (the clock screen is linked from the POS home screen)
+but not required — the clock page works standalone at
+`index.php?main_page=time_clock`.
+
+Full step-by-step instructions — every setting, where it lives, and day-to-day use — are in **[INSTRUCTIONS.md](INSTRUCTIONS.md)**.
+
+## Support
+
+Please report problems by opening an **Issue** on this repo (once it is published). Include your Zen Cart version, the plugin version, and the steps to reproduce the problem.
+
+## Contributing
+
+Pull requests are welcome. Please keep changes focused, test them on a clean Zen Cart install, and update INSTRUCTIONS.md if a setting changes.
+
+## License
+
+**Proposed license: GNU General Public License v2.0** (the same licence Zen Cart itself uses) — see [LICENSE](LICENSE). This license has **not been confirmed yet**; it is the proposal for the project owner to confirm before the first public release.

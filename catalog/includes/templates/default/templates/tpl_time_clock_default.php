@@ -1,0 +1,54 @@
+<div class="centerColumn" id="timeClock">
+    <h1 id="timeClockHeading"><?php echo HEADING_TITLE; ?></h1>
+    <p class="lead"><?php echo $jns_tc_now->format('l, F j, Y — g:i A'); ?> (New Port Richey time)</p>
+    <?php if ($jns_tc_message !== '') { ?>
+    <div class="alert <?php echo $jns_tc_message_error ? 'alert-danger' : 'alert-success'; ?>" role="alert"><?php echo htmlspecialchars($jns_tc_message, ENT_QUOTES, 'UTF-8'); ?></div>
+    <?php } ?>
+
+    <div class="card mb-4">
+        <div class="card-header"><strong><?php echo TEXT_CURRENTLY_IN; ?></strong></div>
+        <div class="card-body">
+            <?php if (empty($jns_tc_currently_in)) { ?>
+            <p class="mb-0"><?php echo TEXT_NOBODY_IN; ?></p>
+            <?php } else { ?>
+            <ul class="mb-0">
+                <?php foreach ($jns_tc_currently_in as $row) { ?>
+                <li><strong><?php echo htmlspecialchars($row['employee']['name'], ENT_QUOTES, 'UTF-8'); ?></strong> — <?php echo TEXT_CLOCKED_IN_SINCE; ?> <?php echo JnsTimeClockManager::fmtTime($row['since']); ?></li>
+                <?php } ?>
+            </ul>
+            <?php } ?>
+        </div>
+    </div>
+
+    <div class="row">
+        <?php foreach ($jns_tc_employees as $emp) {
+            $in = $jns_tc_status[(int)$emp['employee_id']] ?? null;
+        ?>
+        <div class="col-md-6 col-lg-4 mb-4">
+            <div class="card h-100 text-center">
+                <div class="card-body d-flex flex-column">
+                    <h2 class="card-title"><?php echo htmlspecialchars($emp['name'], ENT_QUOTES, 'UTF-8'); ?></h2>
+                    <?php if ($in !== null) { ?>
+                    <p class="text-success fw-bold"><?php echo TEXT_CLOCKED_IN_SINCE; ?> <?php echo JnsTimeClockManager::fmtTime($in['event_at']); ?></p>
+                    <?php } else { ?>
+                    <p class="text-muted"><?php echo TEXT_CLOCKED_OUT; ?></p>
+                    <?php } ?>
+                    <?php echo zen_draw_form('time_clock_' . (int)$emp['employee_id'], zen_href_link(FILENAME_TIME_CLOCK, '', 'SSL'), 'post'); ?>
+                    <?php echo zen_draw_hidden_field('jns_tc_action', 'clock'); ?>
+                    <?php echo zen_draw_hidden_field('employee_id', (int)$emp['employee_id']); ?>
+                    <?php if ($in !== null) { ?>
+                    <?php echo zen_draw_hidden_field('clock_action', 'out'); ?>
+                    <button type="submit" class="btn btn-danger btn-lg w-100 mt-auto" style="padding:1rem;font-size:1.5rem;font-weight:700;border-radius:12px;"><?php echo TEXT_CLOCK_OUT; ?></button>
+                    <?php } else { ?>
+                    <?php echo zen_draw_hidden_field('clock_action', 'in'); ?>
+                    <button type="submit" class="btn btn-success btn-lg w-100 mt-auto" style="padding:1rem;font-size:1.5rem;font-weight:700;border-radius:12px;"><?php echo TEXT_CLOCK_IN; ?></button>
+                    <?php } ?>
+                    </form>
+                </div>
+            </div>
+        </div>
+        <?php } ?>
+    </div>
+
+    <p><a href="<?php echo zen_href_link('zxpos', '', 'SSL'); ?>" class="btn btn-primary btn-lg">&larr; <?php echo TEXT_BACK_TO_POS; ?></a></p>
+</div>
