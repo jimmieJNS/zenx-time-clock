@@ -1,4 +1,7 @@
 <?php
+/**
+ * @license GNU General Public License v2.0 (GPL-2.0) — see LICENSE
+ */
 return [
     'pluginVersion' => 'v1.0.0',
     'pluginName' => 'zenX Time Clock',
@@ -7,6 +10,6 @@ return [
     'pluginId' => '0',
     'zcVersions' => ['v2.2.0', 'v2.2.1', 'v2.2.2'],
     'changelog' => 'v1.0.0 initial release 2026-12-11 (staging)',
-    'github_repo' => '',
+    'github_repo' => 'https://github.com/jimmieJNS/zenx-time-clock',
     'pluginGroups' => [],
 ];
