@@ -16,6 +16,12 @@ class JnsTimeClockManager
     public const TZ = 'America/New_York';
     public const TABLE_EMPLOYEES = 'jns_time_clock_employees';
     public const TABLE_EVENTS = 'jns_time_clock_events';
+    public const TABLE_AUDIT = 'jns_time_clock_audit';
+    public const TABLE_SETTINGS = 'jns_time_clock_settings';
+    // Per-employee clock PIN: 5 wrong tries locks that employee's PIN
+    // for 15 minutes. The master PIN (admin) can reset it sooner.
+    public const EMP_PIN_MAX_FAILS = 5;
+    public const EMP_PIN_LOCK_MINUTES = 15;
 
     public static function nowLocal(): DateTime
     {
@@ -45,16 +51,61 @@ class JnsTimeClockManager
             KEY event_at (event_at)
         ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4");
 
+        // Append-only audit trail: every admin edit/delete of a punch
+        // (and employee add/rename/deactivate) is recorded with the
+        // before and after values, who did it, and the reason given.
+        // Employees never see this table; there is no delete for it.
+        $db->Execute("CREATE TABLE IF NOT EXISTS " . self::TABLE_AUDIT . " (
+            audit_id INT(11) NOT NULL AUTO_INCREMENT,
+            admin_id INT(11) NOT NULL DEFAULT 0,
+            admin_name VARCHAR(100) NOT NULL DEFAULT '',
+            action VARCHAR(50) NOT NULL,
+            employee_id INT(11) NOT NULL DEFAULT 0,
+            event_id INT(11) NOT NULL DEFAULT 0,
+            before_value TEXT,
+            after_value TEXT,
+            reason VARCHAR(255) NOT NULL DEFAULT '',
+            date_added DATETIME NOT NULL,
+            PRIMARY KEY (audit_id),
+            KEY employee_id (employee_id),
+            KEY date_added (date_added)
+        ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4");
+
+        $db->Execute("CREATE TABLE IF NOT EXISTS " . self::TABLE_SETTINGS . " (
+            setting_key VARCHAR(100) NOT NULL,
+            setting_value TEXT,
+            PRIMARY KEY (setting_key)
+        ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4");
+
+        // Per-employee clock PIN columns (added Dec 12, 2026). Only a
+        // password_hash() of the PIN is stored, never the PIN itself.
+        foreach ([
+            'pin_hash' => "VARCHAR(255) DEFAULT NULL",
+            'pin_set_at' => "DATETIME DEFAULT NULL",
+            'pin_failed_attempts' => "INT(11) NOT NULL DEFAULT 0",
+            'pin_locked_until' => "DATETIME DEFAULT NULL",
+        ] as $col => $def) {
+            $check = $db->Execute("SHOW COLUMNS FROM " . self::TABLE_EMPLOYEES
+                . " LIKE '" . $col . "'");
+            if ($check->EOF) {
+                $db->Execute("ALTER TABLE " . self::TABLE_EMPLOYEES
+                    . " ADD COLUMN " . $col . " " . $def);
+            }
+        }
+
         // No employees are seeded — the store adds its own people from
         // Tools > Time Clock in admin. (This plugin is published for
-        // anyone to use, so it must not ship with our staff names in it.)
+        // anyone to use, so it must not ship with staff names in it.)
     }
 
     public static function employees(bool $activeOnly = true): array
     {
         global $db;
         self::ensureSchema();
-        $sql = "SELECT employee_id, name, active, sort_order FROM " . self::TABLE_EMPLOYEES;
+        $sql = "SELECT employee_id, name, active, sort_order,
+            (pin_hash IS NOT NULL AND pin_hash <> '') AS has_pin,
+            pin_set_at, pin_failed_attempts, pin_locked_until
+            FROM " . self::TABLE_EMPLOYEES;
         if ($activeOnly) {
             $sql .= " WHERE active = 1";
         }
@@ -82,6 +133,15 @@ class JnsTimeClockManager
             (name, active, sort_order, date_added)
             VALUES ('" . zen_db_input($name) . "', 1, " . $sort . ", NOW())");
         return (int)$db->Insert_ID();
+    }
+
+    public static function renameEmployee(int $employeeId, string $name): bool
+    {
+        global $db;
+        $name = trim($name);
+        if ($employeeId <= 0 || $name === '') return false;
+        $db->Execute("UPDATE " . TABLE_JNS_TIME_CLOCK_EMPLOYEES . " SET name = '" . zen_db_input($name) . "' WHERE employee_id = " . (int)$employeeId);
+        return true;
     }
 
     public static function setActive(int $employeeId, bool $active): void
@@ -135,6 +195,131 @@ class JnsTimeClockManager
             . zen_db_input($recordedBy) . "', NOW())");
         $verb = ($action === 'in') ? 'Clocked in' : 'Clocked out';
         return [true, $verb . ' ' . $name . ' at ' . self::fmtTime($at) . '.'];
+    }
+
+    // ---- Per-employee clock PIN ----
+    // Tap name -> enter PIN -> punch. First time (no PIN set yet) the
+    // employee creates their own PIN and confirms it, then the punch
+    // goes through. Wrong PINs are audit-logged; 5 wrong tries locks
+    // that employee's PIN for 15 minutes. The master PIN (admin,
+    // PIN-unlocked) can reset an employee PIN, clearing the lock —
+    // the employee then creates a new PIN on their next punch.
+
+    private static function employeePinRow(int $employeeId): ?array
+    {
+        global $db;
+        self::ensureSchema();
+        $r = $db->Execute("SELECT employee_id, name, active, pin_hash,
+            pin_failed_attempts, pin_locked_until FROM " . self::TABLE_EMPLOYEES
+            . " WHERE employee_id = " . $employeeId . " LIMIT 1");
+        return $r->EOF ? null : $r->fields;
+    }
+
+    /** Clock in/out gated by the employee's own PIN. Returns [ok, message]. */
+    public static function clockWithPin(int $employeeId, string $action, string $recordedBy,
+        string $pin, string $confirmPin = '', string $actorLabel = ''): array
+    {
+        global $db;
+        $actor = $actorLabel !== '' ? $actorLabel : $recordedBy;
+        $emp = self::employeePinRow($employeeId);
+        if ($emp === null) {
+            return [false, 'Unknown employee.'];
+        }
+        $name = (string)$emp['name'];
+        if ((int)$emp['active'] !== 1) {
+            return [false, $name . ' is not active.'];
+        }
+        $pin = trim($pin);
+
+        if (empty($emp['pin_hash'])) {
+            // First punch ever: employee creates their PIN.
+            if (!preg_match('/^\d{4,6}$/', $pin)) {
+                return [false, 'First time, ' . $name . ': create a PIN of 4 to 6 digits, confirm it, then tap again.'];
+            }
+            if ($pin !== trim($confirmPin)) {
+                self::audit(0, $actor, 'employee_pin_setup_failed', $employeeId, 0,
+                    null, ['name' => $name], 'PIN confirmation did not match');
+                return [false, 'PINs do not match — create your PIN again, same number twice.'];
+            }
+            $hash = password_hash($pin, PASSWORD_DEFAULT);
+            $db->Execute("UPDATE " . self::TABLE_EMPLOYEES . " SET pin_hash = '"
+                . zen_db_input($hash) . "', pin_set_at = NOW(), pin_failed_attempts = 0,
+                pin_locked_until = NULL WHERE employee_id = " . $employeeId);
+            self::audit(0, $actor, 'employee_pin_set', $employeeId, 0,
+                null, ['name' => $name], 'Employee created their clock PIN');
+            [$ok, $msg] = self::clock($employeeId, $action, $recordedBy);
+            return [$ok, 'PIN saved for ' . $name . '. ' . $msg];
+        }
+
+        $now = self::nowLocal();
+        if (!empty($emp['pin_locked_until'])) {
+            $until = new DateTime((string)$emp['pin_locked_until'], new DateTimeZone(self::TZ));
+            if ($until > $now) {
+                self::audit(0, $actor, 'employee_pin_locked_attempt', $employeeId, 0,
+                    null, ['name' => $name, 'locked_until' => (string)$emp['pin_locked_until']],
+                    'Punch attempted while PIN locked');
+                return [false, $name . "'s PIN is locked until " . $until->format('g:i A')
+                    . ' after too many wrong tries. Wait, or ask for a master-PIN reset.'];
+            }
+        }
+
+        if ($pin === '') {
+            return [false, $name . ', enter your PIN to clock ' . ($action === 'out' ? 'out' : 'in') . '.'];
+        }
+
+        if (!password_verify($pin, (string)$emp['pin_hash'])) {
+            $fails = (int)$emp['pin_failed_attempts'] + 1;
+            $lockedUntil = null;
+            if ($fails >= self::EMP_PIN_MAX_FAILS) {
+                $lockedUntil = (clone $now)->modify('+' . self::EMP_PIN_LOCK_MINUTES . ' minutes')
+                    ->format('Y-m-d H:i:s');
+            }
+            $db->Execute("UPDATE " . self::TABLE_EMPLOYEES . " SET pin_failed_attempts = " . $fails
+                . ", pin_locked_until = " . ($lockedUntil === null ? 'NULL' : "'" . $lockedUntil . "'")
+                . " WHERE employee_id = " . $employeeId);
+            self::audit(0, $actor, 'employee_pin_failed', $employeeId, 0,
+                null, ['name' => $name, 'failed_attempts' => $fails,
+                    'locked_until' => $lockedUntil], 'Wrong employee PIN');
+            if ($lockedUntil !== null) {
+                return [false, 'Wrong PIN. ' . $name . "'s PIN is now locked for "
+                    . self::EMP_PIN_LOCK_MINUTES . ' minutes after ' . $fails
+                    . ' wrong tries. Ask for a master-PIN reset if it cannot wait.'];
+            }
+            $left = self::EMP_PIN_MAX_FAILS - $fails;
+            return [false, 'Wrong PIN for ' . $name . '. ' . $left
+                . ($left === 1 ? ' try' : ' tries') . ' left before it locks.'];
+        }
+
+        // Correct PIN: clear the failure count, then punch.
+        if ((int)$emp['pin_failed_attempts'] > 0 || !empty($emp['pin_locked_until'])) {
+            $db->Execute("UPDATE " . self::TABLE_EMPLOYEES
+                . " SET pin_failed_attempts = 0, pin_locked_until = NULL
+                WHERE employee_id = " . $employeeId);
+        }
+        return self::clock($employeeId, $action, $recordedBy);
+    }
+
+    /**
+     * Master-PIN reset: clear an employee's PIN (and any lock) so they
+     * create a new one on their next punch. Caller must already have
+     * verified Superuser + master-PIN unlock. Audit-logged.
+     */
+    public static function resetEmployeePin(int $employeeId, int $adminId, string $adminName): array
+    {
+        global $db;
+        $emp = self::employeePinRow($employeeId);
+        if ($emp === null) {
+            return [false, 'Unknown employee.'];
+        }
+        $db->Execute("UPDATE " . self::TABLE_EMPLOYEES . " SET pin_hash = NULL,
+            pin_set_at = NULL, pin_failed_attempts = 0, pin_locked_until = NULL
+            WHERE employee_id = " . $employeeId);
+        self::audit($adminId, $adminName, 'employee_pin_reset', $employeeId, 0,
+            ['name' => (string)$emp['name'], 'had_pin' => !empty($emp['pin_hash']) ? 1 : 0],
+            ['name' => (string)$emp['name'], 'had_pin' => 0],
+            'Master-PIN reset — employee creates a new PIN on next punch');
+        return [true, 'PIN reset for ' . $emp['name']
+            . ' — they create a new PIN on their next punch.'];
     }
 
     public static function currentlyIn(): array
@@ -216,6 +401,125 @@ class JnsTimeClockManager
         }
         ksort($days);
         return array_values($days);
+    }
+
+    /** Write one append-only audit row. */
+    public static function audit(int $adminId, string $adminName, string $action,
+        int $employeeId, int $eventId, ?array $before, ?array $after, string $reason = ''): void
+    {
+        global $db;
+        self::ensureSchema();
+        $db->Execute("INSERT INTO " . self::TABLE_AUDIT . "
+            (admin_id, admin_name, action, employee_id, event_id, before_value, after_value, reason, date_added)
+            VALUES (" . $adminId . ", '" . zen_db_input($adminName) . "', '" . zen_db_input($action) . "', "
+            . $employeeId . ", " . $eventId . ", "
+            . ($before === null ? 'NULL' : "'" . zen_db_input(json_encode($before)) . "'") . ", "
+            . ($after === null ? 'NULL' : "'" . zen_db_input(json_encode($after)) . "'") . ", '"
+            . zen_db_input($reason) . "', NOW())");
+    }
+
+    public static function getEvent(int $eventId): ?array
+    {
+        global $db;
+        $r = $db->Execute("SELECT e.event_id, e.employee_id, e.action, e.event_at, e.recorded_by, emp.name
+            FROM " . self::TABLE_EVENTS . " e
+            JOIN " . self::TABLE_EMPLOYEES . " emp ON emp.employee_id = e.employee_id
+            WHERE e.event_id = " . $eventId . " LIMIT 1");
+        return $r->EOF ? null : $r->fields;
+    }
+
+    /**
+     * Correct a punch. Admin/Superuser path only — the caller must have
+     * verified the admin profile. Reason is required; before/after are
+     * audit-logged. Returns [ok, message].
+     */
+    public static function editEvent(int $eventId, string $action, string $eventAt,
+        string $reason, int $adminId, string $adminName): array
+    {
+        global $db;
+        $reason = trim($reason);
+        if ($reason === '') return [false, 'A reason is required to edit a punch.'];
+        $action = ($action === 'out') ? 'out' : 'in';
+        $dt = DateTime::createFromFormat('Y-m-d H:i:s', $eventAt, new DateTimeZone(self::TZ))
+            ?: DateTime::createFromFormat('Y-m-d\TH:i', $eventAt, new DateTimeZone(self::TZ))
+            ?: DateTime::createFromFormat('Y-m-d\TH:i:s', $eventAt, new DateTimeZone(self::TZ));
+        if ($dt === false) return [false, 'Enter a valid date and time.'];
+        $before = self::getEvent($eventId);
+        if ($before === null) return [false, 'Punch not found.'];
+        $newAt = $dt->format('Y-m-d H:i:s');
+        $db->Execute("UPDATE " . self::TABLE_EVENTS . " SET action = '" . $action
+            . "', event_at = '" . $newAt . "' WHERE event_id = " . $eventId);
+        $after = self::getEvent($eventId);
+        self::audit($adminId, $adminName, 'edit_punch', (int)$before['employee_id'], $eventId,
+            ['name' => $before['name'], 'action' => $before['action'], 'event_at' => $before['event_at'], 'recorded_by' => $before['recorded_by']],
+            ['name' => $after['name'], 'action' => $after['action'], 'event_at' => $after['event_at'], 'recorded_by' => $after['recorded_by']],
+            $reason);
+        return [true, 'Punch corrected for ' . $before['name'] . ' (audit-logged).'];
+    }
+
+    /** Delete a punch. Superuser path only; reason required; audit-logged. */
+    public static function deleteEvent(int $eventId, string $reason, int $adminId, string $adminName): array
+    {
+        global $db;
+        $reason = trim($reason);
+        if ($reason === '') return [false, 'A reason is required to delete a punch.'];
+        $before = self::getEvent($eventId);
+        if ($before === null) return [false, 'Punch not found.'];
+        $db->Execute("DELETE FROM " . self::TABLE_EVENTS . " WHERE event_id = " . $eventId);
+        self::audit($adminId, $adminName, 'delete_punch', (int)$before['employee_id'], $eventId,
+            ['name' => $before['name'], 'action' => $before['action'], 'event_at' => $before['event_at'], 'recorded_by' => $before['recorded_by']],
+            null, $reason);
+        return [true, 'Punch deleted for ' . $before['name'] . ' (audit-logged).'];
+    }
+
+    /** Most recent audit rows, newest first. */
+    public static function auditLog(int $limit = 50): array
+    {
+        global $db;
+        self::ensureSchema();
+        $r = $db->Execute("SELECT * FROM " . self::TABLE_AUDIT
+            . " ORDER BY audit_id DESC LIMIT " . max(1, $limit));
+        $out = [];
+        while (!$r->EOF) {
+            $out[] = $r->fields;
+            $r->MoveNext();
+        }
+        return $out;
+    }
+
+    // ---- Master PIN (edit gate) ----
+    // The PIN itself is never stored — only a password_hash() of it.
+    // Clock in/out never needs the PIN; editing does.
+    public static function pinIsSet(): bool
+    {
+        global $db;
+        self::ensureSchema();
+        $r = $db->Execute("SELECT setting_value FROM " . self::TABLE_SETTINGS
+            . " WHERE setting_key = 'edit_pin_hash' LIMIT 1");
+        return !$r->EOF && trim((string)$r->fields['setting_value']) !== '';
+    }
+
+    public static function setPin(string $pin): bool
+    {
+        global $db;
+        self::ensureSchema();
+        if (strlen($pin) < 4 || strlen($pin) > 64) return false;
+        $hash = password_hash($pin, PASSWORD_DEFAULT);
+        $db->Execute("INSERT INTO " . self::TABLE_SETTINGS . " (setting_key, setting_value)
+            VALUES ('edit_pin_hash', '" . zen_db_input($hash) . "')
+            ON DUPLICATE KEY UPDATE setting_value = '" . zen_db_input($hash) . "'");
+        return true;
+    }
+
+    public static function verifyPin(string $pin): bool
+    {
+        global $db;
+        self::ensureSchema();
+        if ($pin === '') return false;
+        $r = $db->Execute("SELECT setting_value FROM " . self::TABLE_SETTINGS
+            . " WHERE setting_key = 'edit_pin_hash' LIMIT 1");
+        if ($r->EOF) return false;
+        return password_verify($pin, (string)$r->fields['setting_value']);
     }
 
     public static function fmtTime(string $datetime): string

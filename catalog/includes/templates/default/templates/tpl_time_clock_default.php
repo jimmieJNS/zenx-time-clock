@@ -36,6 +36,13 @@
                     <?php echo zen_draw_form('time_clock_' . (int)$emp['employee_id'], zen_href_link(FILENAME_TIME_CLOCK, '', 'SSL'), 'post'); ?>
                     <?php echo zen_draw_hidden_field('jns_tc_action', 'clock'); ?>
                     <?php echo zen_draw_hidden_field('employee_id', (int)$emp['employee_id']); ?>
+                    <?php if (empty($emp['has_pin'])) { ?>
+                    <p class="text-muted">First time? Create your PIN (4–6 digits), confirm it, then tap the button.</p>
+                    <input type="password" name="employee_pin" class="form-control form-control-lg mb-2 text-center" inputmode="numeric" autocomplete="new-password" pattern="[0-9]{4,6}" maxlength="6" placeholder="Create your PIN" aria-label="Create your PIN" required>
+                    <input type="password" name="employee_pin_confirm" class="form-control form-control-lg mb-3 text-center" inputmode="numeric" autocomplete="new-password" pattern="[0-9]{4,6}" maxlength="6" placeholder="Confirm PIN" aria-label="Confirm PIN" required>
+                    <?php } else { ?>
+                    <input type="password" name="employee_pin" class="form-control form-control-lg mb-3 text-center" inputmode="numeric" autocomplete="off" pattern="[0-9]{4,6}" maxlength="6" placeholder="Your PIN" aria-label="Your PIN" required>
+                    <?php } ?>
                     <?php if ($in !== null) { ?>
                     <?php echo zen_draw_hidden_field('clock_action', 'out'); ?>
                     <button type="submit" class="btn btn-danger btn-lg w-100 mt-auto" style="padding:1rem;font-size:1.5rem;font-weight:700;border-radius:12px;"><?php echo TEXT_CLOCK_OUT; ?></button>

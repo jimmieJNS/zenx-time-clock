@@ -19,15 +19,21 @@ one big button to clock in or out. All times are America/New_York.
 
 - **Clock screen:** `index.php?main_page=time_clock`, linked from the POS
   home screen ("Time Clock" button) when ZX POS is installed. Shows who is
-  currently clocked in and since when. No login required — it is a shared
-  register terminal; the POS staff member on duty (if any) is recorded as
-  `recorded_by`.
-- **Admin:** Tools > Time Clock — hours report by day/week (default:
-  current week, Monday–Sunday), totals per employee, open shifts flagged,
-  CSV export, employee list (add / activate / deactivate).
-- **Hours only.** No pay rates, no payroll math, no emails, no PIN in v1.
-- **Tables:** `jns_time_clock_employees`, `jns_time_clock_events` (kept on
-  uninstall). Starts with no employees — add them in Tools > Time Clock.
+  currently clocked in and since when. Each employee punches with their
+  own PIN (self-set on first punch, hashed, 5 wrong tries locks it for
+  15 minutes); the POS staff member / IP is recorded with each punch.
+- **Admin:** Tools > Time Clock (Superuser only) — Clock In/Out cards,
+  hours report by day/week (default: current week, Monday–Sunday),
+  totals per employee, open shifts flagged, CSV export, employee list
+  (add / rename / activate / deactivate).
+- **Edit protection:** correcting/deleting a punch or changing employees
+  requires a master PIN, a reason, and is written to an audit log that
+  cannot be edited from admin. Punch times always come from the server
+  clock — nobody can backdate.
+- **Hours only.** No pay rates, no payroll math, no emails.
+- **Tables:** `jns_time_clock_employees`, `jns_time_clock_events`,
+  `jns_time_clock_audit`, `jns_time_clock_settings` (kept on uninstall).
+  Starts with no employees — add them in Tools > Time Clock.
 
 ZX POS is recommended (the clock screen is linked from the POS home screen)
 but not required — the clock page works standalone at
