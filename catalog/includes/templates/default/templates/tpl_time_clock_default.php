@@ -1,6 +1,6 @@
 <div class="centerColumn" id="timeClock">
     <h1 id="timeClockHeading"><?php echo HEADING_TITLE; ?></h1>
-    <p class="lead"><?php echo $jns_tc_now->format('l, F j, Y — g:i A'); ?> (New Port Richey time)</p>
+    <p class="lead"><?php echo $jns_tc_now->format('l, F j, Y — g:i A'); ?> (store time)</p>
     <?php if ($jns_tc_message !== '') { ?>
     <div class="alert <?php echo $jns_tc_message_error ? 'alert-danger' : 'alert-success'; ?>" role="alert"><?php echo htmlspecialchars($jns_tc_message, ENT_QUOTES, 'UTF-8'); ?></div>
     <?php } ?>

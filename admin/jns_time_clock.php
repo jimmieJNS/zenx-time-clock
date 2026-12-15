@@ -16,7 +16,7 @@ function jns_tc_check_token() {
     }
 }
 
-// Default range: current week, Monday–Sunday (America/New_York).
+// Default range: current week, Monday–Sunday (store timezone).
 $now = JnsTimeClockManager::nowLocal();
 $monday = clone $now;
 $monday->modify('Monday this week');
@@ -386,7 +386,7 @@ foreach ($rows as $row) {
 <td><?php echo $in !== null ? 'Clocked in since ' . JnsTimeClockManager::fmtTime($in['event_at']) : 'Clocked out'; ?></td>
 <td><?php
     $pinLocked = !empty($emp['pin_locked_until'])
-        && new DateTime((string)$emp['pin_locked_until'], new DateTimeZone(JnsTimeClockManager::TZ)) > JnsTimeClockManager::nowLocal();
+        && new DateTime((string)$emp['pin_locked_until'], new DateTimeZone(JnsTimeClockManager::tz())) > JnsTimeClockManager::nowLocal();
     if ($pinLocked) {
         echo '<span class="badge bg-danger">Locked until '
             . JnsTimeClockManager::fmtTime((string)$emp['pin_locked_until']) . '</span>';

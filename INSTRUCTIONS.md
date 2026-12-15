@@ -1,88 +1,56 @@
-# zenX Time Clock — Instructions
+# zenX Time Clock — Instructions (v1.0.0)
 
 ## What it does
-An employee time clock on the POS register. Employees clock in and out by
-tapping their name, entering their own PIN, and one big button. Admin gets an hours report with CSV
-export. Hours only — no pay rates, no payroll math.
 
-## Requirements
-Zen Cart 2.2.0, 2.2.1 or 2.2.2. ZX POS is recommended (the clock screen is
-linked from the POS home screen) but not required — the clock page works
-standalone at `index.php?main_page=time_clock`.
+Employee time clock (`index.php?main_page=time_clock`): big Clock In / Clock Out buttons per employee, who is clocked in and since when, optional per-employee PINs, all times in the store's configured timezone. Tools > Time Clock admin: hours report by day/week with CSV export, employee management, PIN-gated punch corrections with an append-only audit log. Hours only — no pay rates, no payroll math, no emails. No employees are seeded.
 
 ## Install
-1. Tools > Plugin Manager, find "zenX Time Clock", click Install.
-2. The installer adds Tools > Time Clock to the admin menu (Superuser
-   only). The clock tables (`jns_time_clock_employees`,
-   `jns_time_clock_events`, `jns_time_clock_audit`,
-   `jns_time_clock_settings`) are created on first use. It starts with
-   no employees — add them in Tools > Time Clock, then set the master
-   PIN under Edit protection.
-3. Open the clock screen from the POS home screen (Time Clock button) or
-   directly at `index.php?main_page=time_clock`.
 
-## Using it (employees)
-- Tap your name, enter your PIN, then the big green **Clock In** button
-  when you start, and the big red **Clock Out** button when you finish.
-- **First punch ever:** you create your own PIN (4–6 digits) and confirm
-  it on your card, then tap the button. After that, every punch asks for
-  that PIN. Nobody else's PIN clocks you in or out.
-- Wrong PINs are logged. **5 wrong tries locks your PIN for 15 minutes**
-  (the screen says until when). A master-PIN reset in admin clears it
-  sooner — you then create a new PIN on your next punch.
-- The screen shows who is currently clocked in and since when.
-- If you tap Clock In while already clocked in (or Clock Out while out),
-  it tells you and records nothing.
+1. Back up your store files and database.
+2. Unzip the package and copy the `JnsTimeClock` folder into your store so the plugin files sit at exactly `zc_plugins/JnsTimeClock/v1.0.0/` (i.e. `zc_plugins/JnsTimeClock/v1.0.0/manifest.php` must exist). Do not copy the `admin/` or `catalog/` folders into your store root — encapsulated plugins load from `zc_plugins/` only.
+3. In Zen Cart admin go to **Modules > Plugin Manager**, find **zenX Time Clock** (v1.0.0), and click **Install**, then make sure it shows as enabled/installed.
+4. Grant the plugin's admin page (if any) to other admin profiles under Admin Access if needed; the superuser profile is granted automatically.
 
-## Admin (Tools > Time Clock)
-- **Clock In / Out:** a card per active employee with the same PIN
-  entry as the register screen — works without POS.
-- **Hours report:** pick a From/To date range (default: current week,
-  Monday–Sunday) and optionally one employee. Each row is one employee,
-  one day, with total hours (H:MM and decimal) and the in/out times.
-  An open shift (clocked in, not yet out) is flagged and counts as 0
-  hours until the employee clocks out.
-- **Download CSV:** same report as a spreadsheet, with per-employee totals.
-- **Employees:** add a new employee by name, rename, or
-  activate/deactivate existing ones (master PIN required — see Edit
-  protection). Deactivated employees cannot clock in and do not show
-  on the clock screen (their past hours stay in the report).
+## Configure / use
 
-## Edit protection (master PIN)
-- Employees can only clock in/out, with their own PIN. Punch time is
-  always the server
-  clock — nobody can type in or backdate a time on the clock screen.
-- Correcting/deleting a punch, and adding/renaming/deactivating an
-  employee, is **Superuser-admin only** and requires the **master PIN**:
-  Tools > Time Clock > Edit protection. Set the PIN there (stored
-  hashed, never in plain text), enter it to unlock editing for
-  15 minutes, then use "Edit punch" on any punch in the report.
-  A reason is required for every correction/deletion.
-- Every edit, deletion, employee change, PIN unlock and failed PIN
-  attempt is written to the **Edit audit log** on the same page with
-  who, when, before → after, and the reason. The log cannot be edited
-  or deleted from the admin.
-- Until a master PIN is set, all editing stays locked.
+Tools > Time Clock: add employees, set the master edit PIN, reset employee PINs. No configuration keys; the master PIN hash is stored in the plugin settings table. Make sure PHP/Zen Cart timezone is set to your store timezone — punches are stored in that local time.
 
-## Employee PINs
-- Each employee's PIN is stored only as a hash, never in plain text.
-- Tools > Time Clock > Employees shows PIN status (set / not set /
-  locked). **Reset PIN** there requires Superuser + master-PIN unlock
-  and is audit-logged; the employee creates a new PIN next punch.
-- Employee-PIN set/reset, every wrong try, and every lockout attempt
-  are written to the audit log.
+## Upgrade
 
-## Notes / limits (v1)
-- The clock screen is a shared register terminal: tap your name and
-  enter your PIN. Each punch records the POS staff member / IP (or the
-  admin name, from the admin cards) it came from. The master PIN
-  protects edits and PIN resets; employee PINs protect punching.
-- Times are stored in America/New_York local time.
-- Uninstalling the plugin keeps the clock tables and all history.
+1. Back up files and database.
+2. Copy the new version folder alongside the old one (`zc_plugins/JnsTimeClock/<new-version>/`), then in **Modules > Plugin Manager** install/upgrade to the new version. Do not uninstall first — uninstalling removes settings (see below).
+3. After Plugin Manager shows the new version installed, the old version folder may be deleted.
+4. Reinstalling this same version (v1.0.0): replace the files in `zc_plugins/JnsTimeClock/v1.0.0/` and re-run Install in Plugin Manager if prompted; existing data and settings are preserved (installers are idempotent and never overwrite existing configuration values).
 
-## Version history
+## Uninstall
 
-- v1.0.0 — initial release, December 11, 2026. December 12, 2026
-  update: admin Clock In/Out cards, employee rename, master-PIN edit
-  protection with audit log, and per-employee clock PINs (self-set on
-  first punch, 5-try lockout, master reset).
+In **Modules > Plugin Manager**, click **Uninstall** for zenX Time Clock, then optionally delete the `zc_plugins/JnsTimeClock/v1.0.0/` folder. No core files were edited, so nothing else needs reverting.
+
+### Data retained on uninstall
+
+`<DB_PREFIX>jns_time_clock_employees`, `<DB_PREFIX>jns_time_clock_events`, `<DB_PREFIX>jns_time_clock_audit`, and `<DB_PREFIX>jns_time_clock_settings` (master PIN hash). Only the admin page registration is removed.
+
+## Purge (delete retained data permanently)
+
+Only do this after uninstalling, with a fresh database backup. In the SQL below replace `<DB_PREFIX>` with your store's table prefix from `includes/configure.php` (`DB_PREFIX`, often empty — then just remove the placeholder).
+
+```sql
+DROP TABLE IF EXISTS `<DB_PREFIX>jns_time_clock_audit`;
+DROP TABLE IF EXISTS `<DB_PREFIX>jns_time_clock_events`;
+DROP TABLE IF EXISTS `<DB_PREFIX>jns_time_clock_employees`;
+DROP TABLE IF EXISTS `<DB_PREFIX>jns_time_clock_settings`;
+```
+
+Also remove any leftover admin-page rows if present: `DELETE FROM `<DB_PREFIX>admin_pages` WHERE page_key LIKE 'toolsJns%';` — only for this plugin's page key, and only if you are sure no other zenX plugin uses it.
+
+## External services
+
+None. No external service, API, or network call.
+
+## Notes and conflicts
+
+Table names honor `DB_PREFIX`. The clock page is public-facing by design (register use); employee/master PINs gate clocking and edits — do not link it publicly if that does not fit your store.
+
+## License
+
+GPL-2.0 — see LICENSE.

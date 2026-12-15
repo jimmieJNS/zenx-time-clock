@@ -1,54 +1,56 @@
-# zenX Time Clock
+# zenX Time Clock (v1.0.0)
 
-Employee time clock for the POS register. Employees tap their own name and
-one big button to clock in or out. All times are America/New_York.
+Employee time clock (`index.php?main_page=time_clock`): big Clock In / Clock Out buttons per employee, who is clocked in and since when, optional per-employee PINs, all times in the store's configured timezone. Tools > Time Clock admin: hours report by day/week with CSV export, employee management, PIN-gated punch corrections with an append-only audit log. Hours only — no pay rates, no payroll math, no emails. No employees are seeded.
 
-- **Version:** v1.0.0
-- **Requires:** Zen Cart 2.2.0–2.2.2
-- **Author:** zenX
-- **Repository:** `jimmieJNS/zenx-time-clock`
+Requirements: Zen Cart 2.2.0–2.2.2, PHP 8.x. Encapsulated plugin — no core files are edited.
 
 ## Install
 
-1. Download the latest release zip from this repo's [Releases](../../releases) page.
-2. In Zen Cart admin go to **Tools > Plugin Manager**, click **Upload**, and upload the zip.
-3. Find the plugin in the list and click **Install**, then **Enable** it.
-4. Configure it as described in [INSTRUCTIONS.md](INSTRUCTIONS.md).
+1. Back up your store files and database.
+2. Unzip the package and copy the `JnsTimeClock` folder into your store so the plugin files sit at exactly `zc_plugins/JnsTimeClock/v1.0.0/` (i.e. `zc_plugins/JnsTimeClock/v1.0.0/manifest.php` must exist). Do not copy the `admin/` or `catalog/` folders into your store root — encapsulated plugins load from `zc_plugins/` only.
+3. In Zen Cart admin go to **Modules > Plugin Manager**, find **zenX Time Clock** (v1.0.0), and click **Install**, then make sure it shows as enabled/installed.
+4. Grant the plugin's admin page (if any) to other admin profiles under Admin Access if needed; the superuser profile is granted automatically.
 
-## What it does
+## Configure
 
-- **Clock screen:** `index.php?main_page=time_clock`, linked from the POS
-  home screen ("Time Clock" button) when ZX POS is installed. Shows who is
-  currently clocked in and since when. Each employee punches with their
-  own PIN (self-set on first punch, hashed, 5 wrong tries locks it for
-  15 minutes); the POS staff member / IP is recorded with each punch.
-- **Admin:** Tools > Time Clock (Superuser only) — Clock In/Out cards,
-  hours report by day/week (default: current week, Monday–Sunday),
-  totals per employee, open shifts flagged, CSV export, employee list
-  (add / rename / activate / deactivate).
-- **Edit protection:** correcting/deleting a punch or changing employees
-  requires a master PIN, a reason, and is written to an audit log that
-  cannot be edited from admin. Punch times always come from the server
-  clock — nobody can backdate.
-- **Hours only.** No pay rates, no payroll math, no emails.
-- **Tables:** `jns_time_clock_employees`, `jns_time_clock_events`,
-  `jns_time_clock_audit`, `jns_time_clock_settings` (kept on uninstall).
-  Starts with no employees — add them in Tools > Time Clock.
+Tools > Time Clock: add employees, set the master edit PIN, reset employee PINs. No configuration keys; the master PIN hash is stored in the plugin settings table. Make sure PHP/Zen Cart timezone is set to your store timezone — punches are stored in that local time.
 
-ZX POS is recommended (the clock screen is linked from the POS home screen)
-but not required — the clock page works standalone at
-`index.php?main_page=time_clock`.
+## Upgrade
 
-Full step-by-step instructions — every setting, where it lives, and day-to-day use — are in **[INSTRUCTIONS.md](INSTRUCTIONS.md)**.
+1. Back up files and database.
+2. Copy the new version folder alongside the old one (`zc_plugins/JnsTimeClock/<new-version>/`), then in **Modules > Plugin Manager** install/upgrade to the new version. Do not uninstall first — uninstalling removes settings (see below).
+3. After Plugin Manager shows the new version installed, the old version folder may be deleted.
+4. Reinstalling this same version (v1.0.0): replace the files in `zc_plugins/JnsTimeClock/v1.0.0/` and re-run Install in Plugin Manager if prompted; existing data and settings are preserved (installers are idempotent and never overwrite existing configuration values).
 
-## Support
+## Uninstall
 
-Please report problems by opening an **Issue** on this repo (once it is published). Include your Zen Cart version, the plugin version, and the steps to reproduce the problem.
+In **Modules > Plugin Manager**, click **Uninstall** for zenX Time Clock, then optionally delete the `zc_plugins/JnsTimeClock/v1.0.0/` folder. No core files were edited, so nothing else needs reverting.
 
-## Contributing
+### Data retained on uninstall
 
-Pull requests are welcome. Please keep changes focused, test them on a clean Zen Cart install, and update INSTRUCTIONS.md if a setting changes.
+`<DB_PREFIX>jns_time_clock_employees`, `<DB_PREFIX>jns_time_clock_events`, `<DB_PREFIX>jns_time_clock_audit`, and `<DB_PREFIX>jns_time_clock_settings` (master PIN hash). Only the admin page registration is removed.
+
+## Purge (delete retained data permanently)
+
+Only do this after uninstalling, with a fresh database backup. In the SQL below replace `<DB_PREFIX>` with your store's table prefix from `includes/configure.php` (`DB_PREFIX`, often empty — then just remove the placeholder).
+
+```sql
+DROP TABLE IF EXISTS `<DB_PREFIX>jns_time_clock_audit`;
+DROP TABLE IF EXISTS `<DB_PREFIX>jns_time_clock_events`;
+DROP TABLE IF EXISTS `<DB_PREFIX>jns_time_clock_employees`;
+DROP TABLE IF EXISTS `<DB_PREFIX>jns_time_clock_settings`;
+```
+
+Also remove any leftover admin-page rows if present: `DELETE FROM `<DB_PREFIX>admin_pages` WHERE page_key LIKE 'toolsJns%';` — only for this plugin's page key, and only if you are sure no other zenX plugin uses it.
+
+## External services
+
+None. No external service, API, or network call.
+
+## Notes
+
+Table names honor `DB_PREFIX`. The clock page is public-facing by design (register use); employee/master PINs gate clocking and edits — do not link it publicly if that does not fit your store.
 
 ## License
 
-Licensed under the **GNU General Public License v2.0** (the same licence Zen Cart itself uses) — see [LICENSE](LICENSE).
+GPL-2.0 — see LICENSE.
