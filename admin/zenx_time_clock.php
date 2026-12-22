@@ -299,6 +299,28 @@ body.zenx-admin-skin.zenx-dark .zenx-tc .ztc-row{border-top-color:#333c48}
 .zenx-tc .ztc-section .ztc-section-body{padding:2px 18px 16px}
 .zenx-tc .card{background:#fff;border:1px solid #dbe3ec;border-radius:12px;color:#1c2733}
 body.zenx-admin-skin.zenx-dark .zenx-tc .card{background:#1e242e;border-color:#39434f;color:#e2e8f0}
+.zxmg-help{border:1px solid #dbe3ec;border-radius:12px;background:#fff;color:#1c2733;padding:12px 16px;margin:14px 0}
+.zxmg-help>summary{cursor:pointer;font-weight:700;font-size:16px;list-style:none}
+.zxmg-help>summary::-webkit-details-marker{display:none}
+.zxmg-help>summary:before{content:"\25B8 ";color:#2b6cb0}
+.zxmg-help[open]>summary:before{content:"\25BE "}
+.zxmg-help div{margin-top:8px}
+.zxmg-badge{display:inline-block;padding:3px 10px;border-radius:999px;background:#e8eef5;color:#1b3a5c;font-size:12px;font-weight:700;white-space:nowrap}
+.zxmg-badge.good{background:#dff2e2;color:#14532d}
+.zxmg-badge.warn{background:#fdf0d3;color:#713f12}
+.zxmg-badge.bad{background:#fbe0e0;color:#7f1d1d}
+.zxmg-badge.muted{background:#e5e7eb;color:#374151}
+.zxmg-savebar{position:sticky;bottom:0;z-index:25;display:flex;gap:14px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid #dbe3ec;border-radius:12px;padding:13px 16px;margin-top:16px;box-shadow:0 -2px 10px rgba(0,0,0,.08);color:#1c2733}
+.zxmg-unsaved{display:none;font-weight:700;color:#92400e;background:#fef3c7;border-radius:999px;padding:5px 13px}
+.zxmg-unsaved.on{display:inline-block}
+body.zenx-admin-skin.zenx-dark .zxmg-help{background:#1e242e;border-color:#39434f;color:#e2e8f0}
+body.zenx-admin-skin.zenx-dark .zxmg-badge{background:#31435a;color:#d6e7f8}
+body.zenx-admin-skin.zenx-dark .zxmg-badge.good{background:#1d4028;color:#b7e4c7}
+body.zenx-admin-skin.zenx-dark .zxmg-badge.warn{background:#4a3a17;color:#f5dfae}
+body.zenx-admin-skin.zenx-dark .zxmg-badge.bad{background:#4a2222;color:#f3c2c2}
+body.zenx-admin-skin.zenx-dark .zxmg-badge.muted{background:#374151;color:#e5e7eb}
+body.zenx-admin-skin.zenx-dark .zxmg-savebar{background:#232b36;border-color:#39434f;color:#e2e8f0}
+body.zenx-admin-skin.zenx-dark .zxmg-unsaved{color:#fde68a;background:#4a3a17}
 </style>
 </head>
 <body>
@@ -333,12 +355,12 @@ Timezone: <strong><?php echo zenx_tc_e(ZenxTimeClockManager::tzName()); ?></stro
 <p class="mb-0">You can view hours. Clock in/out needs each employee's own PIN. Editing punches or employees is Superuser-only and master-PIN-protected.</p>
 <?php } elseif (!$zenxTcPinSet) { ?>
 <p>No master PIN is set yet, so <strong>all editing is locked</strong> (punch corrections, add/rename/deactivate employee). Set one now — only someone who knows it can edit time or reset an employee PIN. Clock in/out uses each employee's own PIN instead.</p>
-<form method="post" action="<?php echo zen_href_link(FILENAME_ZENX_TIME_CLOCK, 'from=' . $fromDate . '&to=' . $toDate . '&tab=' . $zenxTcReturnTab); ?>" class="row g-2 align-items-end">
+<form method="post" action="<?php echo zen_href_link(FILENAME_ZENX_TIME_CLOCK, 'from=' . $fromDate . '&to=' . $toDate . '&tab=' . $zenxTcReturnTab); ?>" class="row g-2 align-items-end" data-zxmg-dirty>
 <?php echo zen_draw_hidden_field('securityToken', $_SESSION['securityToken']); ?>
 <input type="hidden" name="zenx_tc_action" value="set_pin">
 <div class="col-auto"><label>New master PIN <input type="password" name="new_pin" class="form-control" autocomplete="new-password" minlength="4" required></label></div>
 <div class="col-auto"><label>Confirm PIN <input type="password" name="confirm_pin" class="form-control" autocomplete="new-password" minlength="4" required></label></div>
-<div class="col-auto"><button type="submit" class="btn btn-primary">Set master PIN</button></div>
+<div class="col-auto"><button type="submit" class="btn btn-primary">Set master PIN</button> <span class="zxmg-unsaved">Unsaved changes</span></div>
 </form>
 <?php } elseif ($zenxTcUnlocked) { ?>
 <p class="mb-2"><span class="badge ztc-good">Editing unlocked</span> until <?php echo date('g:i A', (int)$_SESSION['zenx_tc_unlocked_until']); ?>. Every edit is audit-logged with before/after and your reason.</p>
@@ -348,20 +370,20 @@ Timezone: <strong><?php echo zenx_tc_e(ZenxTimeClockManager::tzName()); ?></stro
 <button type="submit" class="btn btn-sm btn-secondary">Lock editing now</button>
 </form>
 <details class="ztc-section"><summary>Change master PIN</summary><div class="ztc-section-body">
-<form method="post" action="<?php echo zen_href_link(FILENAME_ZENX_TIME_CLOCK, 'from=' . $fromDate . '&to=' . $toDate . '&tab=' . $zenxTcReturnTab); ?>" class="row g-2 align-items-end mt-1">
+<form method="post" action="<?php echo zen_href_link(FILENAME_ZENX_TIME_CLOCK, 'from=' . $fromDate . '&to=' . $toDate . '&tab=' . $zenxTcReturnTab); ?>" class="row g-2 align-items-end mt-1" data-zxmg-dirty>
 <?php echo zen_draw_hidden_field('securityToken', $_SESSION['securityToken']); ?>
 <input type="hidden" name="zenx_tc_action" value="set_pin">
 <div class="col-auto"><label>Current PIN <input type="password" name="current_pin" class="form-control" autocomplete="current-password" required></label></div>
 <div class="col-auto"><label>New PIN <input type="password" name="new_pin" class="form-control" autocomplete="new-password" minlength="4" required></label></div>
 <div class="col-auto"><label>Confirm new PIN <input type="password" name="confirm_pin" class="form-control" autocomplete="new-password" minlength="4" required></label></div>
-<div class="col-auto"><button type="submit" class="btn btn-primary">Change PIN</button></div>
+<div class="col-auto"><button type="submit" class="btn btn-primary">Change PIN</button> <span class="zxmg-unsaved">Unsaved changes</span></div>
 </form></div></details>
 <details class="ztc-section"><summary>Change Time Clock timezone</summary><div class="ztc-section-body">
-<form method="post" action="<?php echo zen_href_link(FILENAME_ZENX_TIME_CLOCK, 'from=' . $fromDate . '&to=' . $toDate . '&tab=' . $zenxTcReturnTab); ?>" class="row g-2 align-items-end mt-1">
+<form method="post" action="<?php echo zen_href_link(FILENAME_ZENX_TIME_CLOCK, 'from=' . $fromDate . '&to=' . $toDate . '&tab=' . $zenxTcReturnTab); ?>" class="row g-2 align-items-end mt-1" data-zxmg-dirty>
 <?php echo zen_draw_hidden_field('securityToken', $_SESSION['securityToken']); ?>
 <input type="hidden" name="zenx_tc_action" value="set_timezone">
 <div class="col-auto"><label>Timezone <input type="text" name="timezone" class="form-control" value="<?php echo zenx_tc_e(ZenxTimeClockManager::tzName()); ?>" required></label></div>
-<div class="col-auto"><button type="submit" class="btn btn-primary">Save timezone</button></div>
+<div class="col-auto"><button type="submit" class="btn btn-primary">Save timezone</button> <span class="zxmg-unsaved">Unsaved changes</span></div>
 </form>
 <p class="text-muted mt-1">Use a PHP timezone name such as America/New_York, America/Chicago or Europe/London.</p>
 </div></details>
@@ -509,12 +531,12 @@ Timezone: <strong><?php echo zenx_tc_e(ZenxTimeClockManager::tzName()); ?></stro
 <?php foreach ($employees as $emp) {
     $in = ZenxTimeClockManager::isClockedIn((int)$emp['employee_id']);
 ?>
-<tr><td><?php if (!$zenxTcUnlocked) { echo zenx_tc_e($emp['name']); } else { ?><form method="post" action="<?php echo zen_href_link(FILENAME_ZENX_TIME_CLOCK, 'from=' . $fromDate . '&to=' . $toDate . '&tab=' . $zenxTcReturnTab); ?>" style="display:flex;gap:.25rem">
+<tr><td><?php if (!$zenxTcUnlocked) { echo zenx_tc_e($emp['name']); } else { ?><form method="post" action="<?php echo zen_href_link(FILENAME_ZENX_TIME_CLOCK, 'from=' . $fromDate . '&to=' . $toDate . '&tab=' . $zenxTcReturnTab); ?>" style="display:flex;gap:.25rem" data-zxmg-dirty>
 <?php echo zen_draw_hidden_field('securityToken', $_SESSION['securityToken']); ?>
 <input type="hidden" name="zenx_tc_action" value="rename_employee">
 <input type="hidden" name="employee_id" value="<?php echo (int)$emp['employee_id']; ?>">
 <input type="text" name="name" value="<?php echo zenx_tc_e($emp['name']); ?>" class="form-control form-control-sm" maxlength="100" style="max-width:180px">
-<button type="submit" class="btn btn-sm btn-outline-primary">Rename</button>
+<button type="submit" class="btn btn-sm btn-outline-primary">Rename</button> <span class="zxmg-unsaved">Unsaved</span>
 </form><?php } ?></td><td><?php echo (int)$emp['active'] === 1 ? '<span class="badge ztc-good">Active</span>' : '<span class="badge ztc-bad">Inactive</span>'; ?></td>
 <td><?php echo $in !== null ? '<span class="badge ztc-good">Clocked in</span> since ' . ZenxTimeClockManager::fmtTime($in['event_at']) : '<span class="badge">Clocked out</span>'; ?></td>
 <td><?php
@@ -549,11 +571,11 @@ Timezone: <strong><?php echo zenx_tc_e(ZenxTimeClockManager::tzName()); ?></stro
 </tbody>
 </table>
 <?php if ($zenxTcUnlocked) { ?>
-<form method="post" action="<?php echo zen_href_link(FILENAME_ZENX_TIME_CLOCK, 'tab=employees'); ?>" class="row g-2">
+<form method="post" action="<?php echo zen_href_link(FILENAME_ZENX_TIME_CLOCK, 'tab=employees'); ?>" class="row g-2" data-zxmg-dirty>
 <?php echo zen_draw_hidden_field('securityToken', $_SESSION['securityToken']); ?>
 <input type="hidden" name="zenx_tc_action" value="add_employee">
 <div class="col-auto"><input type="text" name="name" placeholder="New employee name" class="form-control" maxlength="100"></div>
-<div class="col-auto"><button type="submit" class="btn btn-primary">Add employee</button></div>
+<div class="col-auto"><button type="submit" class="btn btn-primary">Add employee</button> <span class="zxmg-unsaved">Unsaved changes</span></div>
 </form>
 <?php } else { ?><p class="text-muted">Add / rename / deactivate employee and reset an employee PIN: unlock editing with the master PIN on the Edit Protection tab.</p><?php } ?>
 <p class="mt-3"><a href="<?php echo zen_href_link(FILENAME_TIME_CLOCK, '', 'SSL'); ?>" target="_blank" rel="noopener">Open the Time Clock screen</a> (the page employees use at the register).</p>
@@ -599,6 +621,16 @@ Timezone: <strong><?php echo zenx_tc_e(ZenxTimeClockManager::tzName()); ?></stro
   }
   wire('ztcEmpSearch','ztcEmployees');
   wire('ztcAuditSearch','ztcAudit');
+})();
+</script>
+<script>
+(function(){var dirty=false;
+document.querySelectorAll('form[data-zxmg-dirty]').forEach(function(f){
+  function mark(){dirty=true;var u=f.querySelector('.zxmg-unsaved');if(u)u.classList.add('on');}
+  f.addEventListener('input',mark);f.addEventListener('change',mark);
+  f.addEventListener('submit',function(){dirty=false;});
+});
+window.addEventListener('beforeunload',function(e){if(dirty){e.preventDefault();e.returnValue='';}});
 })();
 </script>
 <?php require DIR_WS_INCLUDES . 'footer.php'; ?>

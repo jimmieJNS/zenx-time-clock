@@ -83,3 +83,7 @@ The admin page has tabs across the top — **Clock In / Out**, **Hours Report**,
 ## License
 
 GNU General Public License v2.0. See LICENSE.
+
+## v1.0.5 (2026-12-21)
+
+admin layout cleanup — unsaved-changes warning on employee and edit-protection forms. Layout only — no settings, data or behavior changes.
