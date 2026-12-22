@@ -1,56 +1,33 @@
-# zenX Time Clock (v1.0.0)
+# zenX Time Clock
 
-Employee time clock (`index.php?main_page=time_clock`): big Clock In / Clock Out buttons per employee, who is clocked in and since when, optional per-employee PINs, all times in the store's configured timezone. Tools > Time Clock admin: hours report by day/week with CSV export, employee management, PIN-gated punch corrections with an append-only audit log. Hours only — no pay rates, no payroll math, no emails. No employees are seeded.
+Employee time clock for a shared register terminal (POS optional).
+Employees tap their own name, enter their own PIN (created on their
+first punch), and tap one big Clock In / Clock Out button.
 
-Requirements: Zen Cart 2.2.0–2.2.2, PHP 8.x. Encapsulated plugin — no core files are edited.
+- Clock screen: `index.php?main_page=time_clock`. Shows who is
+  currently clocked in and since when. No customer login required —
+  it is a shared terminal; each punch records who/what recorded it.
+- Admin: Tools > zenX Time Clock (tabs: Clock In / Out, Hours Report, Employees, Edit Protection, Audit Log) — hours report by day/week
+  (default: current week, Monday–Sunday), totals per employee,
+  open shifts flagged, CSV export, employee list
+  (add / rename / activate / deactivate), employee-PIN reset.
+- Edit protection: correcting/deleting punches and employee changes
+  are Superuser-only and require the master PIN (hashed, 15-minute
+  unlock); every edit is written to an append-only audit log.
+- Timezone: stored in the settings table, seeded from the server
+  timezone on fresh installs. Check it in Tools > zenX Time Clock
+  and change it (master-PIN unlock) **before the first punch** if
+  the server timezone is not the store's. Changing it later does
+  not move stored punches.
+- Hours only. No pay rates, no payroll math, no emails.
+- Tables: `zenx_time_clock_employees`, `zenx_time_clock_events`,
+  `zenx_time_clock_audit`, `zenx_time_clock_settings`
+  (all kept on uninstall). Add employees in admin; none are seeded.
+- Zen Cart 2.2.0–2.2.2. Install via Tools > Plugin Manager.
+  ZX POS is optional — the clock page works standalone.
 
-## Install
-
-1. Back up your store files and database.
-2. Unzip the package and copy the `JnsTimeClock` folder into your store so the plugin files sit at exactly `zc_plugins/JnsTimeClock/v1.0.0/` (i.e. `zc_plugins/JnsTimeClock/v1.0.0/manifest.php` must exist). Do not copy the `admin/` or `catalog/` folders into your store root — encapsulated plugins load from `zc_plugins/` only.
-3. In Zen Cart admin go to **Modules > Plugin Manager**, find **zenX Time Clock** (v1.0.0), and click **Install**, then make sure it shows as enabled/installed.
-4. Grant the plugin's admin page (if any) to other admin profiles under Admin Access if needed; the superuser profile is granted automatically.
-
-## Configure
-
-Tools > Time Clock: add employees, set the master edit PIN, reset employee PINs. No configuration keys; the master PIN hash is stored in the plugin settings table. Make sure PHP/Zen Cart timezone is set to your store timezone — punches are stored in that local time.
-
-## Upgrade
-
-1. Back up files and database.
-2. Copy the new version folder alongside the old one (`zc_plugins/JnsTimeClock/<new-version>/`), then in **Modules > Plugin Manager** install/upgrade to the new version. Do not uninstall first — uninstalling removes settings (see below).
-3. After Plugin Manager shows the new version installed, the old version folder may be deleted.
-4. Reinstalling this same version (v1.0.0): replace the files in `zc_plugins/JnsTimeClock/v1.0.0/` and re-run Install in Plugin Manager if prompted; existing data and settings are preserved (installers are idempotent and never overwrite existing configuration values).
-
-## Uninstall
-
-In **Modules > Plugin Manager**, click **Uninstall** for zenX Time Clock, then optionally delete the `zc_plugins/JnsTimeClock/v1.0.0/` folder. No core files were edited, so nothing else needs reverting.
-
-### Data retained on uninstall
-
-`<DB_PREFIX>jns_time_clock_employees`, `<DB_PREFIX>jns_time_clock_events`, `<DB_PREFIX>jns_time_clock_audit`, and `<DB_PREFIX>jns_time_clock_settings` (master PIN hash). Only the admin page registration is removed.
-
-## Purge (delete retained data permanently)
-
-Only do this after uninstalling, with a fresh database backup. In the SQL below replace `<DB_PREFIX>` with your store's table prefix from `includes/configure.php` (`DB_PREFIX`, often empty — then just remove the placeholder).
-
-```sql
-DROP TABLE IF EXISTS `<DB_PREFIX>jns_time_clock_audit`;
-DROP TABLE IF EXISTS `<DB_PREFIX>jns_time_clock_events`;
-DROP TABLE IF EXISTS `<DB_PREFIX>jns_time_clock_employees`;
-DROP TABLE IF EXISTS `<DB_PREFIX>jns_time_clock_settings`;
-```
-
-Also remove any leftover admin-page rows if present: `DELETE FROM `<DB_PREFIX>admin_pages` WHERE page_key LIKE 'toolsJns%';` — only for this plugin's page key, and only if you are sure no other zenX plugin uses it.
-
-## External services
-
-None. No external service, API, or network call.
-
-## Notes
-
-Table names honor `DB_PREFIX`. The clock page is public-facing by design (register use); employee/master PINs gate clocking and edits — do not link it publicly if that does not fit your store.
+See INSTRUCTIONS.md for the full walkthrough.
 
 ## License
 
-GPL-2.0 — see LICENSE.
+GNU General Public License v2.0. See LICENSE.

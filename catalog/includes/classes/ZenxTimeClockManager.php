@@ -4,34 +4,79 @@
  *
  * Data lives in two tables (created by ensureSchema(), also called on
  * every page load so a manual copy of the plugin still works):
- *   jns_time_clock_employees (employee_id, name, active, sort_order, date_added)
- *   jns_time_clock_events    (event_id, employee_id, action 'in'/'out',
- *                             event_at DATETIME in the store timezone,
+ *   zenx_time_clock_employees (employee_id, name, active, sort_order, date_added)
+ *   zenx_time_clock_events    (event_id, employee_id, action 'in'/'out',
+ *                             event_at DATETIME in the configured
+ *                             store timezone (see tzName()),
  *                             recorded_by, date_added)
  * No pay rates, no payroll math — hours only. Times are stored in
- * the store's local timezone (PHP/Zen Cart configured timezone).
+ * the configured store timezone (settings table, seeded from the
+ * server timezone on fresh installs; change it in admin before
+ * the first punch, never after punches exist).
  */
-class JnsTimeClockManager
+class ZenxTimeClockManager
 {
-    public static function tz(): string { $tz = date_default_timezone_get(); return $tz !== '' ? $tz : 'UTC'; }
-    public static function table_employees(): string { return (defined('DB_PREFIX') ? DB_PREFIX : '') . 'jns_time_clock_employees'; }
-    public static function table_events(): string { return (defined('DB_PREFIX') ? DB_PREFIX : '') . 'jns_time_clock_events'; }
-    public static function table_audit(): string { return (defined('DB_PREFIX') ? DB_PREFIX : '') . 'jns_time_clock_audit'; }
-    public static function table_settings(): string { return (defined('DB_PREFIX') ? DB_PREFIX : '') . 'jns_time_clock_settings'; }
+    public const TABLE_EMPLOYEES = 'zenx_time_clock_employees';
+    public const TABLE_EVENTS = 'zenx_time_clock_events';
+    public const TABLE_AUDIT = 'zenx_time_clock_audit';
+    public const TABLE_SETTINGS = 'zenx_time_clock_settings';
     // Per-employee clock PIN: 5 wrong tries locks that employee's PIN
     // for 15 minutes. The master PIN (admin) can reset it sooner.
     public const EMP_PIN_MAX_FAILS = 5;
     public const EMP_PIN_LOCK_MINUTES = 15;
 
+    private static ?string $tzNameCache = null;
+
+    /** Configured store timezone: settings-table value when valid,
+     *  otherwise the server/PHP timezone. Never hard-coded. */
+    public static function tzName(): string
+    {
+        if (self::$tzNameCache !== null) return self::$tzNameCache;
+        $valid = timezone_identifiers_list();
+        $name = '';
+        try {
+            global $db;
+            if (isset($db) && is_object($db)) {
+                $r = $db->Execute("SELECT setting_value FROM " . self::TABLE_SETTINGS
+                    . " WHERE setting_key = 'timezone' LIMIT 1");
+                if (!$r->EOF) $name = trim((string)$r->fields['setting_value']);
+            }
+        } catch (Throwable $e) {
+            $name = '';
+        }
+        if (!in_array($name, $valid, true)) {
+            $name = date_default_timezone_get();
+        }
+        if (!in_array($name, $valid, true)) $name = 'UTC';
+        return self::$tzNameCache = $name;
+    }
+
+    public static function tz(): DateTimeZone
+    {
+        return new DateTimeZone(self::tzName());
+    }
+
+    public static function setTimezone(string $name): bool
+    {
+        if (!in_array($name, timezone_identifiers_list(), true)) return false;
+        global $db;
+        self::ensureSchema();
+        $db->Execute("INSERT INTO " . self::TABLE_SETTINGS . " (setting_key, setting_value)"
+            . " VALUES ('timezone', '" . zen_db_input($name) . "')"
+            . " ON DUPLICATE KEY UPDATE setting_value = '" . zen_db_input($name) . "'");
+        self::$tzNameCache = $name;
+        return true;
+    }
+
     public static function nowLocal(): DateTime
     {
-        return new DateTime('now', new DateTimeZone(self::tz()));
+        return new DateTime('now', self::tz());
     }
 
     public static function ensureSchema(): void
     {
         global $db;
-        $db->Execute("CREATE TABLE IF NOT EXISTS " . self::table_employees() . " (
+        $db->Execute("CREATE TABLE IF NOT EXISTS " . self::TABLE_EMPLOYEES . " (
             employee_id INT(11) NOT NULL AUTO_INCREMENT,
             name VARCHAR(100) NOT NULL,
             active TINYINT(1) NOT NULL DEFAULT 1,
@@ -39,7 +84,7 @@ class JnsTimeClockManager
             date_added DATETIME NOT NULL,
             PRIMARY KEY (employee_id)
         ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4");
-        $db->Execute("CREATE TABLE IF NOT EXISTS " . self::table_events() . " (
+        $db->Execute("CREATE TABLE IF NOT EXISTS " . self::TABLE_EVENTS . " (
             event_id INT(11) NOT NULL AUTO_INCREMENT,
             employee_id INT(11) NOT NULL,
             action ENUM('in','out') NOT NULL,
@@ -55,7 +100,7 @@ class JnsTimeClockManager
         // (and employee add/rename/deactivate) is recorded with the
         // before and after values, who did it, and the reason given.
         // Employees never see this table; there is no delete for it.
-        $db->Execute("CREATE TABLE IF NOT EXISTS " . self::table_audit() . " (
+        $db->Execute("CREATE TABLE IF NOT EXISTS " . self::TABLE_AUDIT . " (
             audit_id INT(11) NOT NULL AUTO_INCREMENT,
             admin_id INT(11) NOT NULL DEFAULT 0,
             admin_name VARCHAR(100) NOT NULL DEFAULT '',
@@ -71,11 +116,18 @@ class JnsTimeClockManager
             KEY date_added (date_added)
         ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4");
 
-        $db->Execute("CREATE TABLE IF NOT EXISTS " . self::table_settings() . " (
+        $db->Execute("CREATE TABLE IF NOT EXISTS " . self::TABLE_SETTINGS . " (
             setting_key VARCHAR(100) NOT NULL,
             setting_value TEXT,
             PRIMARY KEY (setting_key)
         ) ENGINE=MyISAM DEFAULT CHARSET=utf8mb4");
+        // Seed the timezone once (server timezone on fresh installs);
+        // an existing value is never overwritten on upgrade.
+        $seedTz = date_default_timezone_get();
+        if (!in_array($seedTz, timezone_identifiers_list(), true)) $seedTz = 'UTC';
+        $db->Execute("INSERT IGNORE INTO " . self::TABLE_SETTINGS
+            . " (setting_key, setting_value) VALUES ('timezone', '"
+            . zen_db_input($seedTz) . "')");
 
         // Per-employee clock PIN columns (added Dec 12, 2026). Only a
         // password_hash() of the PIN is stored, never the PIN itself.
@@ -85,17 +137,16 @@ class JnsTimeClockManager
             'pin_failed_attempts' => "INT(11) NOT NULL DEFAULT 0",
             'pin_locked_until' => "DATETIME DEFAULT NULL",
         ] as $col => $def) {
-            $check = $db->Execute("SHOW COLUMNS FROM " . self::table_employees()
+            $check = $db->Execute("SHOW COLUMNS FROM " . self::TABLE_EMPLOYEES
                 . " LIKE '" . $col . "'");
             if ($check->EOF) {
-                $db->Execute("ALTER TABLE " . self::table_employees()
+                $db->Execute("ALTER TABLE " . self::TABLE_EMPLOYEES
                     . " ADD COLUMN " . $col . " " . $def);
             }
         }
 
-        // No employees are seeded — the store adds its own people from
-        // Tools > Time Clock in admin. (This plugin is published for
-        // anyone to use, so it must not ship with staff names in it.)
+        // No employees are seeded; add them from Tools > zenX Time
+        // Clock in admin. Existing employee data is never altered.
     }
 
     public static function employees(bool $activeOnly = true): array
@@ -105,7 +156,7 @@ class JnsTimeClockManager
         $sql = "SELECT employee_id, name, active, sort_order,
             (pin_hash IS NOT NULL AND pin_hash <> '') AS has_pin,
             pin_set_at, pin_failed_attempts, pin_locked_until
-            FROM " . self::table_employees();
+            FROM " . self::TABLE_EMPLOYEES;
         if ($activeOnly) {
             $sql .= " WHERE active = 1";
         }
@@ -127,9 +178,9 @@ class JnsTimeClockManager
         if ($name === '') {
             return 0;
         }
-        $max = $db->Execute("SELECT MAX(sort_order) AS m FROM " . self::table_employees());
+        $max = $db->Execute("SELECT MAX(sort_order) AS m FROM " . self::TABLE_EMPLOYEES);
         $sort = (int)$max->fields['m'] + 1;
-        $db->Execute("INSERT INTO " . self::table_employees() . "
+        $db->Execute("INSERT INTO " . self::TABLE_EMPLOYEES . "
             (name, active, sort_order, date_added)
             VALUES ('" . zen_db_input($name) . "', 1, " . $sort . ", NOW())");
         return (int)$db->Insert_ID();
@@ -140,21 +191,21 @@ class JnsTimeClockManager
         global $db;
         $name = trim($name);
         if ($employeeId <= 0 || $name === '') return false;
-        $db->Execute("UPDATE " . TABLE_JNS_TIME_CLOCK_EMPLOYEES . " SET name = '" . zen_db_input($name) . "' WHERE employee_id = " . (int)$employeeId);
+        $db->Execute("UPDATE " . TABLE_ZENX_TIME_CLOCK_EMPLOYEES . " SET name = '" . zen_db_input($name) . "' WHERE employee_id = " . (int)$employeeId);
         return true;
     }
 
     public static function setActive(int $employeeId, bool $active): void
     {
         global $db;
-        $db->Execute("UPDATE " . self::table_employees() . " SET active = " . ($active ? 1 : 0)
+        $db->Execute("UPDATE " . self::TABLE_EMPLOYEES . " SET active = " . ($active ? 1 : 0)
             . " WHERE employee_id = " . $employeeId);
     }
 
     public static function lastEvent(int $employeeId): ?array
     {
         global $db;
-        $r = $db->Execute("SELECT event_id, action, event_at, recorded_by FROM " . self::table_events()
+        $r = $db->Execute("SELECT event_id, action, event_at, recorded_by FROM " . self::TABLE_EVENTS
             . " WHERE employee_id = " . $employeeId
             . " ORDER BY event_at DESC, event_id DESC LIMIT 1");
         return $r->EOF ? null : $r->fields;
@@ -172,7 +223,7 @@ class JnsTimeClockManager
         global $db;
         self::ensureSchema();
         $action = ($action === 'out') ? 'out' : 'in';
-        $emp = $db->Execute("SELECT name, active FROM " . self::table_employees()
+        $emp = $db->Execute("SELECT name, active FROM " . self::TABLE_EMPLOYEES
             . " WHERE employee_id = " . $employeeId . " LIMIT 1");
         if ($emp->EOF) {
             return [false, 'Unknown employee.'];
@@ -189,7 +240,7 @@ class JnsTimeClockManager
             return [false, $name . ' is not clocked in.'];
         }
         $at = self::nowLocal()->format('Y-m-d H:i:s');
-        $db->Execute("INSERT INTO " . self::table_events() . "
+        $db->Execute("INSERT INTO " . self::TABLE_EVENTS . "
             (employee_id, action, event_at, recorded_by, date_added)
             VALUES (" . $employeeId . ", '" . $action . "', '" . $at . "', '"
             . zen_db_input($recordedBy) . "', NOW())");
@@ -210,7 +261,7 @@ class JnsTimeClockManager
         global $db;
         self::ensureSchema();
         $r = $db->Execute("SELECT employee_id, name, active, pin_hash,
-            pin_failed_attempts, pin_locked_until FROM " . self::table_employees()
+            pin_failed_attempts, pin_locked_until FROM " . self::TABLE_EMPLOYEES
             . " WHERE employee_id = " . $employeeId . " LIMIT 1");
         return $r->EOF ? null : $r->fields;
     }
@@ -242,7 +293,7 @@ class JnsTimeClockManager
                 return [false, 'PINs do not match — create your PIN again, same number twice.'];
             }
             $hash = password_hash($pin, PASSWORD_DEFAULT);
-            $db->Execute("UPDATE " . self::table_employees() . " SET pin_hash = '"
+            $db->Execute("UPDATE " . self::TABLE_EMPLOYEES . " SET pin_hash = '"
                 . zen_db_input($hash) . "', pin_set_at = NOW(), pin_failed_attempts = 0,
                 pin_locked_until = NULL WHERE employee_id = " . $employeeId);
             self::audit(0, $actor, 'employee_pin_set', $employeeId, 0,
@@ -253,7 +304,7 @@ class JnsTimeClockManager
 
         $now = self::nowLocal();
         if (!empty($emp['pin_locked_until'])) {
-            $until = new DateTime((string)$emp['pin_locked_until'], new DateTimeZone(self::tz()));
+            $until = new DateTime((string)$emp['pin_locked_until'], self::tz());
             if ($until > $now) {
                 self::audit(0, $actor, 'employee_pin_locked_attempt', $employeeId, 0,
                     null, ['name' => $name, 'locked_until' => (string)$emp['pin_locked_until']],
@@ -274,7 +325,7 @@ class JnsTimeClockManager
                 $lockedUntil = (clone $now)->modify('+' . self::EMP_PIN_LOCK_MINUTES . ' minutes')
                     ->format('Y-m-d H:i:s');
             }
-            $db->Execute("UPDATE " . self::table_employees() . " SET pin_failed_attempts = " . $fails
+            $db->Execute("UPDATE " . self::TABLE_EMPLOYEES . " SET pin_failed_attempts = " . $fails
                 . ", pin_locked_until = " . ($lockedUntil === null ? 'NULL' : "'" . $lockedUntil . "'")
                 . " WHERE employee_id = " . $employeeId);
             self::audit(0, $actor, 'employee_pin_failed', $employeeId, 0,
@@ -292,7 +343,7 @@ class JnsTimeClockManager
 
         // Correct PIN: clear the failure count, then punch.
         if ((int)$emp['pin_failed_attempts'] > 0 || !empty($emp['pin_locked_until'])) {
-            $db->Execute("UPDATE " . self::table_employees()
+            $db->Execute("UPDATE " . self::TABLE_EMPLOYEES
                 . " SET pin_failed_attempts = 0, pin_locked_until = NULL
                 WHERE employee_id = " . $employeeId);
         }
@@ -311,7 +362,7 @@ class JnsTimeClockManager
         if ($emp === null) {
             return [false, 'Unknown employee.'];
         }
-        $db->Execute("UPDATE " . self::table_employees() . " SET pin_hash = NULL,
+        $db->Execute("UPDATE " . self::TABLE_EMPLOYEES . " SET pin_hash = NULL,
             pin_set_at = NULL, pin_failed_attempts = 0, pin_locked_until = NULL
             WHERE employee_id = " . $employeeId);
         self::audit($adminId, $adminName, 'employee_pin_reset', $employeeId, 0,
@@ -340,8 +391,8 @@ class JnsTimeClockManager
         global $db;
         self::ensureSchema();
         $sql = "SELECT e.event_id, e.employee_id, e.action, e.event_at, e.recorded_by, emp.name
-            FROM " . self::table_events() . " e
-            JOIN " . self::table_employees() . " emp ON emp.employee_id = e.employee_id
+            FROM " . self::TABLE_EVENTS . " e
+            JOIN " . self::TABLE_EMPLOYEES . " emp ON emp.employee_id = e.employee_id
             WHERE DATE(e.event_at) >= '" . zen_db_input($fromDate) . "'
               AND DATE(e.event_at) <= '" . zen_db_input($toDate) . "'";
         if ($employeeId > 0) {
@@ -383,8 +434,8 @@ class JnsTimeClockManager
                 $open[$eid] = $ev['event_at'];
             } else {
                 if (isset($open[$eid])) {
-                    $in = new DateTime($open[$eid], new DateTimeZone(self::tz()));
-                    $out = new DateTime($ev['event_at'], new DateTimeZone(self::tz()));
+                    $in = new DateTime($open[$eid], self::tz());
+                    $out = new DateTime($ev['event_at'], self::tz());
                     $days[$key]['seconds'] += max(0, $out->getTimestamp() - $in->getTimestamp());
                     unset($open[$eid]);
                 }
@@ -409,7 +460,7 @@ class JnsTimeClockManager
     {
         global $db;
         self::ensureSchema();
-        $db->Execute("INSERT INTO " . self::table_audit() . "
+        $db->Execute("INSERT INTO " . self::TABLE_AUDIT . "
             (admin_id, admin_name, action, employee_id, event_id, before_value, after_value, reason, date_added)
             VALUES (" . $adminId . ", '" . zen_db_input($adminName) . "', '" . zen_db_input($action) . "', "
             . $employeeId . ", " . $eventId . ", "
@@ -422,8 +473,8 @@ class JnsTimeClockManager
     {
         global $db;
         $r = $db->Execute("SELECT e.event_id, e.employee_id, e.action, e.event_at, e.recorded_by, emp.name
-            FROM " . self::table_events() . " e
-            JOIN " . self::table_employees() . " emp ON emp.employee_id = e.employee_id
+            FROM " . self::TABLE_EVENTS . " e
+            JOIN " . self::TABLE_EMPLOYEES . " emp ON emp.employee_id = e.employee_id
             WHERE e.event_id = " . $eventId . " LIMIT 1");
         return $r->EOF ? null : $r->fields;
     }
@@ -440,14 +491,14 @@ class JnsTimeClockManager
         $reason = trim($reason);
         if ($reason === '') return [false, 'A reason is required to edit a punch.'];
         $action = ($action === 'out') ? 'out' : 'in';
-        $dt = DateTime::createFromFormat('Y-m-d H:i:s', $eventAt, new DateTimeZone(self::tz()))
-            ?: DateTime::createFromFormat('Y-m-d\TH:i', $eventAt, new DateTimeZone(self::tz()))
-            ?: DateTime::createFromFormat('Y-m-d\TH:i:s', $eventAt, new DateTimeZone(self::tz()));
+        $dt = DateTime::createFromFormat('Y-m-d H:i:s', $eventAt, self::tz())
+            ?: DateTime::createFromFormat('Y-m-d\TH:i', $eventAt, self::tz())
+            ?: DateTime::createFromFormat('Y-m-d\TH:i:s', $eventAt, self::tz());
         if ($dt === false) return [false, 'Enter a valid date and time.'];
         $before = self::getEvent($eventId);
         if ($before === null) return [false, 'Punch not found.'];
         $newAt = $dt->format('Y-m-d H:i:s');
-        $db->Execute("UPDATE " . self::table_events() . " SET action = '" . $action
+        $db->Execute("UPDATE " . self::TABLE_EVENTS . " SET action = '" . $action
             . "', event_at = '" . $newAt . "' WHERE event_id = " . $eventId);
         $after = self::getEvent($eventId);
         self::audit($adminId, $adminName, 'edit_punch', (int)$before['employee_id'], $eventId,
@@ -465,7 +516,7 @@ class JnsTimeClockManager
         if ($reason === '') return [false, 'A reason is required to delete a punch.'];
         $before = self::getEvent($eventId);
         if ($before === null) return [false, 'Punch not found.'];
-        $db->Execute("DELETE FROM " . self::table_events() . " WHERE event_id = " . $eventId);
+        $db->Execute("DELETE FROM " . self::TABLE_EVENTS . " WHERE event_id = " . $eventId);
         self::audit($adminId, $adminName, 'delete_punch', (int)$before['employee_id'], $eventId,
             ['name' => $before['name'], 'action' => $before['action'], 'event_at' => $before['event_at'], 'recorded_by' => $before['recorded_by']],
             null, $reason);
@@ -477,7 +528,7 @@ class JnsTimeClockManager
     {
         global $db;
         self::ensureSchema();
-        $r = $db->Execute("SELECT * FROM " . self::table_audit()
+        $r = $db->Execute("SELECT * FROM " . self::TABLE_AUDIT
             . " ORDER BY audit_id DESC LIMIT " . max(1, $limit));
         $out = [];
         while (!$r->EOF) {
@@ -494,7 +545,7 @@ class JnsTimeClockManager
     {
         global $db;
         self::ensureSchema();
-        $r = $db->Execute("SELECT setting_value FROM " . self::table_settings()
+        $r = $db->Execute("SELECT setting_value FROM " . self::TABLE_SETTINGS
             . " WHERE setting_key = 'edit_pin_hash' LIMIT 1");
         return !$r->EOF && trim((string)$r->fields['setting_value']) !== '';
     }
@@ -505,7 +556,7 @@ class JnsTimeClockManager
         self::ensureSchema();
         if (strlen($pin) < 4 || strlen($pin) > 64) return false;
         $hash = password_hash($pin, PASSWORD_DEFAULT);
-        $db->Execute("INSERT INTO " . self::table_settings() . " (setting_key, setting_value)
+        $db->Execute("INSERT INTO " . self::TABLE_SETTINGS . " (setting_key, setting_value)
             VALUES ('edit_pin_hash', '" . zen_db_input($hash) . "')
             ON DUPLICATE KEY UPDATE setting_value = '" . zen_db_input($hash) . "'");
         return true;
@@ -516,7 +567,7 @@ class JnsTimeClockManager
         global $db;
         self::ensureSchema();
         if ($pin === '') return false;
-        $r = $db->Execute("SELECT setting_value FROM " . self::table_settings()
+        $r = $db->Execute("SELECT setting_value FROM " . self::TABLE_SETTINGS
             . " WHERE setting_key = 'edit_pin_hash' LIMIT 1");
         if ($r->EOF) return false;
         return password_verify($pin, (string)$r->fields['setting_value']);
@@ -524,7 +575,7 @@ class JnsTimeClockManager
 
     public static function fmtTime(string $datetime): string
     {
-        $d = new DateTime($datetime, new DateTimeZone(self::tz()));
+        $d = new DateTime($datetime, self::tz());
         return $d->format('g:i A');
     }
 

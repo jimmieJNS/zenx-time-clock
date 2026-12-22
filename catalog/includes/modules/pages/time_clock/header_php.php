@@ -8,19 +8,19 @@
  */
 $zco_notifier->notify('NOTIFY_HEADER_START_TIME_CLOCK');
 
-require_once dirname(__DIR__, 4) . '/includes/classes/JnsTimeClockManager.php';
-JnsTimeClockManager::ensureSchema();
+require_once dirname(__DIR__, 4) . '/includes/classes/ZenxTimeClockManager.php';
+ZenxTimeClockManager::ensureSchema();
 
-$jns_tc_message = (string)($_SESSION['jns_tc_message'] ?? '');
-$jns_tc_message_error = !empty($_SESSION['jns_tc_message_error']);
-unset($_SESSION['jns_tc_message'], $_SESSION['jns_tc_message_error']);
+$zenx_tc_message = (string)($_SESSION['zenx_tc_message'] ?? $_SESSION['jns_tc_message'] ?? ''); // legacy session dual-read
+$zenx_tc_message_error = !empty($_SESSION['zenx_tc_message_error']) || !empty($_SESSION['jns_tc_message_error']);
+unset($_SESSION['zenx_tc_message'], $_SESSION['zenx_tc_message_error'], $_SESSION['jns_tc_message'], $_SESSION['jns_tc_message_error']);
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['jns_tc_action'] ?? '') === 'clock') {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['zenx_tc_action'] ?? '') === 'clock') {
     // CSRF: Zen Cart also enforces securityToken on POST in init_sanitize.
     if (!isset($_POST['securityToken'])
         || !hash_equals((string)($_SESSION['securityToken'] ?? ''), (string)$_POST['securityToken'])) {
-        $_SESSION['jns_tc_message'] = 'Security token mismatch. Please try again.';
-        $_SESSION['jns_tc_message_error'] = 1;
+        $_SESSION['zenx_tc_message'] = 'Security token mismatch. Please try again.';
+        $_SESSION['zenx_tc_message_error'] = 1;
     } else {
         $employeeId = (int)($_POST['employee_id'] ?? 0);
         $action = (string)($_POST['clock_action'] ?? '');
@@ -30,12 +30,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['jns_tc_action'] ?? '') ===
         if (!empty($_SERVER['REMOTE_ADDR'])) {
             $recordedBy = substr($recordedBy . ' [' . $_SERVER['REMOTE_ADDR'] . ']', 0, 100);
         }
-        [$ok, $msg] = JnsTimeClockManager::clockWithPin($employeeId, $action, $recordedBy,
+        [$ok, $msg] = ZenxTimeClockManager::clockWithPin($employeeId, $action, $recordedBy,
             (string)($_POST['employee_pin'] ?? ''),
             (string)($_POST['employee_pin_confirm'] ?? ''));
-        $_SESSION['jns_tc_message'] = $msg;
+        $_SESSION['zenx_tc_message'] = $msg;
         if (!$ok) {
-            $_SESSION['jns_tc_message_error'] = 1;
+            $_SESSION['zenx_tc_message_error'] = 1;
         }
     }
     zen_redirect(zen_href_link(FILENAME_TIME_CLOCK, '', 'SSL'));
@@ -43,11 +43,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['jns_tc_action'] ?? '') ===
 
 require DIR_WS_MODULES . zen_get_module_directory('require_languages.php');
 
-$jns_tc_employees = JnsTimeClockManager::employees(true);
-$jns_tc_status = [];
-foreach ($jns_tc_employees as $emp) {
-    $jns_tc_status[(int)$emp['employee_id']] = JnsTimeClockManager::isClockedIn((int)$emp['employee_id']);
+$zenx_tc_employees = ZenxTimeClockManager::employees(true);
+$zenx_tc_status = [];
+foreach ($zenx_tc_employees as $emp) {
+    $zenx_tc_status[(int)$emp['employee_id']] = ZenxTimeClockManager::isClockedIn((int)$emp['employee_id']);
 }
-$jns_tc_currently_in = JnsTimeClockManager::currentlyIn();
-$jns_tc_now = JnsTimeClockManager::nowLocal();
+$zenx_tc_currently_in = ZenxTimeClockManager::currentlyIn();
+$zenx_tc_now = ZenxTimeClockManager::nowLocal();
 $breadcrumb->add(NAVBAR_TITLE);
