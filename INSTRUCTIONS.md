@@ -84,6 +84,22 @@ The admin page has tabs across the top — **Clock In / Out**, **Hours Report**,
 
 GNU General Public License v2.0. See LICENSE.
 
+## v1.0.6 (2026-12-22)
+- Admin clock-in reminder popup: set admin usernames + earliest clock-in
+  (default 08:00) in Tools > zenX Time Clock > Employees (master-PIN
+  unlock). Listed admins (matched to the employee record by name) who
+  sign in to the backend with no clock-in yet today get a popup: before
+  the earliest time, "you have X minutes to wait" (closing hides it
+  until the start time); after, "Did you clock in today?" with
+  Clock Me In (no employee PIN — already signed in as that admin) or
+  Not Now (hides for that admin session). Early clock-in for listed
+  employees is blocked everywhere, including the register screen.
+  Blank usernames = off.
+
 ## v1.0.5 (2026-12-21)
 
 admin layout cleanup — unsaved-changes warning on employee and edit-protection forms. Layout only — no settings, data or behavior changes.
+
+## v1.0.7 (2026-12-23)
+
+Compatibility widened to Zen Cart 2.0.0-2.2.3 (PHP 8.0+). Installer already used direct DB writes. No settings or data changes; upgrade via Plugin Manager as usual and delete the old version folder afterwards.

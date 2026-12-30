@@ -56,7 +56,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'clock' => 'clock',
         'set_pin' => 'protection', 'unlock' => 'protection',
         'lock' => 'protection', 'set_timezone' => 'protection',
-        'add_employee' => 'employees', 'rename_employee' => 'employees',
+        'add_employee' => 'employees', 'set_reminder' => 'employees', 'rename_employee' => 'employees',
         'set_active' => 'employees', 'reset_employee_pin' => 'employees',
         'edit_event' => 'hours', 'delete_event' => 'hours',
     ][$action] ?? 'clock';
@@ -177,6 +177,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         [$ok, $msg] = ZenxTimeClockManager::resetEmployeePin(
             (int)($_POST['employee_id'] ?? 0), $zenxTcAdminId, $zenxTcAdminName);
         $messageStack->add_session($msg, $ok ? 'success' : 'error');
+    } elseif ($action === 'set_reminder') {
+        $users = [];
+        foreach (explode(',', (string)($_POST['reminder_usernames'] ?? '')) as $u) {
+            $u = strtolower(trim($u));
+            if ($u !== '') $users[] = $u;
+        }
+        $users = array_values(array_unique($users));
+        $earliest = trim((string)($_POST['reminder_earliest'] ?? '08:00'));
+        if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $earliest)) {
+            $messageStack->add_session('Earliest clock-in must be a time like 08:00.', 'error');
+        } else {
+            ZenxTimeClockManager::setSetting('admin_reminder_usernames', implode(',', $users));
+            ZenxTimeClockManager::setSetting('admin_reminder_earliest', $earliest);
+            ZenxTimeClockManager::audit($zenxTcAdminId, $zenxTcAdminName, 'reminder_settings',
+                0, 0, null, ['usernames' => implode(',', $users), 'earliest' => $earliest], '');
+            $messageStack->add_session('Clock-in reminder saved.', 'success');
+        }
     } elseif ($action === 'edit_event') {
         [$ok, $msg] = ZenxTimeClockManager::editEvent(
             (int)($_POST['event_id'] ?? 0),
@@ -578,6 +595,18 @@ Timezone: <strong><?php echo zenx_tc_e(ZenxTimeClockManager::tzName()); ?></stro
 <div class="col-auto"><button type="submit" class="btn btn-primary">Add employee</button> <span class="zxmg-unsaved">Unsaved changes</span></div>
 </form>
 <?php } else { ?><p class="text-muted">Add / rename / deactivate employee and reset an employee PIN: unlock editing with the master PIN on the Edit Protection tab.</p><?php } ?>
+<hr>
+<h3>Admin clock-in reminder</h3>
+<p class="text-muted">Admin usernames listed here (comma-separated, matched to the employee record by name) get a popup when they sign in to the backend with no clock-in yet today: before the earliest time it says how many minutes they have to wait, after it asks &ldquo;Did you clock in today?&rdquo; with a Clock Me In button. They cannot clock in before the earliest time. Leave usernames blank to turn it off.</p>
+<?php if ($zenxTcUnlocked) { ?>
+<form method="post" action="<?php echo zen_href_link(FILENAME_ZENX_TIME_CLOCK, 'tab=employees'); ?>" class="row g-2" data-zxmg-dirty>
+<?php echo zen_draw_hidden_field('securityToken', $_SESSION['securityToken']); ?>
+<input type="hidden" name="zenx_tc_action" value="set_reminder">
+<div class="col-auto"><label>Admin usernames<br><input type="text" name="reminder_usernames" value="<?php echo zenx_tc_e(implode(',', ZenxTimeClockManager::reminderUsernames())); ?>" class="form-control" placeholder="e.g. gina"></label></div>
+<div class="col-auto"><label>Earliest clock-in<br><input type="time" name="reminder_earliest" value="<?php echo zenx_tc_e(ZenxTimeClockManager::earliestClockIn()); ?>" class="form-control"></label></div>
+<div class="col-auto"><br><button type="submit" class="btn btn-primary">Save reminder</button> <span class="zxmg-unsaved">Unsaved changes</span></div>
+</form>
+<?php } else { ?><p>Reminder usernames: <strong><?php echo zenx_tc_e(implode(', ', ZenxTimeClockManager::reminderUsernames()) ?: '(off)'); ?></strong> &middot; earliest clock-in <strong><?php echo zenx_tc_e(ZenxTimeClockManager::earliestClockIn()); ?></strong>. Unlock editing to change.</p><?php } ?>
 <p class="mt-3"><a href="<?php echo zen_href_link(FILENAME_TIME_CLOCK, '', 'SSL'); ?>" target="_blank" rel="noopener">Open the Time Clock screen</a> (the page employees use at the register).</p>
 
 </div>

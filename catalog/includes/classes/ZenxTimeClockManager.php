@@ -73,6 +73,99 @@ class ZenxTimeClockManager
         return new DateTime('now', self::tz());
     }
 
+    /** Generic settings-table read/write (reminder config etc.). */
+    public static function getSetting(string $key, string $default = ''): string
+    {
+        global $db;
+        try {
+            self::ensureSchema();
+            $r = $db->Execute("SELECT setting_value FROM " . self::TABLE_SETTINGS
+                . " WHERE setting_key = '" . zen_db_input($key) . "' LIMIT 1");
+            return $r->EOF ? $default : (string)$r->fields['setting_value'];
+        } catch (Throwable $e) {
+            return $default;
+        }
+    }
+
+    public static function setSetting(string $key, string $value): void
+    {
+        global $db;
+        self::ensureSchema();
+        $db->Execute("INSERT INTO " . self::TABLE_SETTINGS . " (setting_key, setting_value)"
+            . " VALUES ('" . zen_db_input($key) . "', '" . zen_db_input($value) . "')"
+            . " ON DUPLICATE KEY UPDATE setting_value = '" . zen_db_input($value) . "'");
+    }
+
+    /** Admin usernames (lowercase) who get the clock-in reminder popup
+     *  and the earliest-clock-in block. Empty = feature off. The
+     *  employee record is matched by name (admin 'gina' -> employee
+     *  'Gina'). Configured in Tools > zenX Time Clock > Employees. */
+    public static function reminderUsernames(): array
+    {
+        $raw = self::getSetting('admin_reminder_usernames', '');
+        $out = [];
+        foreach (explode(',', $raw) as $u) {
+            $u = strtolower(trim($u));
+            if ($u !== '') $out[] = $u;
+        }
+        return array_values(array_unique($out));
+    }
+
+    /** Earliest clock-in time (HH:MM, store timezone) for reminder
+     *  employees. Default 08:00. */
+    public static function earliestClockIn(): string
+    {
+        $v = trim(self::getSetting('admin_reminder_earliest', '08:00'));
+        return preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $v) ? $v : '08:00';
+    }
+
+    /** Minutes until earliest clock-in today, 0 when reached/passed. */
+    public static function minutesUntilEarliest(): int
+    {
+        $now = self::nowLocal();
+        [$h, $m] = array_map('intval', explode(':', self::earliestClockIn()));
+        $start = (clone $now)->setTime($h, $m, 0);
+        if ($now >= $start) return 0;
+        return (int)ceil(($start->getTimestamp() - $now->getTimestamp()) / 60);
+    }
+
+    public static function employeeByName(string $name): ?array
+    {
+        global $db;
+        self::ensureSchema();
+        $r = $db->Execute("SELECT employee_id, name, active FROM " . self::TABLE_EMPLOYEES
+            . " WHERE LOWER(name) = '" . zen_db_input(strtolower(trim($name))) . "'"
+            . " AND active = 1 LIMIT 1");
+        return $r->EOF ? null : $r->fields;
+    }
+
+    /** True when this employee already has a clock-in punch today
+     *  (store timezone). */
+    public static function hasClockInToday(int $employeeId): bool
+    {
+        global $db;
+        $today = self::nowLocal()->format('Y-m-d');
+        $r = $db->Execute("SELECT event_id FROM " . self::TABLE_EVENTS
+            . " WHERE employee_id = " . $employeeId . " AND action = 'in'"
+            . " AND DATE(event_at) = '" . $today . "' LIMIT 1");
+        return !$r->EOF;
+    }
+
+    /** Block reason when a reminder employee tries to clock in before
+     *  the earliest time, else null. */
+    public static function earlyClockInBlock(string $employeeName): ?string
+    {
+        if (!in_array(strtolower(trim($employeeName)), self::reminderUsernames(), true)) {
+            return null;
+        }
+        $wait = self::minutesUntilEarliest();
+        if ($wait <= 0) return null;
+        [$h, $m] = array_map('intval', explode(':', self::earliestClockIn()));
+        $startLabel = (clone self::nowLocal())->setTime($h, $m, 0)->format('g:i A');
+        return $employeeName . ', you start at ' . $startLabel
+            . ' — you have ' . $wait . ' minute' . ($wait === 1 ? '' : 's') . ' to wait.';
+    }
+
     public static function ensureSchema(): void
     {
         global $db;
@@ -232,6 +325,12 @@ class ZenxTimeClockManager
             return [false, $emp->fields['name'] . ' is not active.'];
         }
         $name = $emp->fields['name'];
+        if ($action === 'in') {
+            $early = self::earlyClockInBlock((string)$name);
+            if ($early !== null) {
+                return [false, $early];
+            }
+        }
         $in = self::isClockedIn($employeeId);
         if ($action === 'in' && $in !== null) {
             return [false, $name . ' is already clocked in (since ' . self::fmtTime($in['event_at']) . ').'];
