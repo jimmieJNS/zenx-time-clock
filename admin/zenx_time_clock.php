@@ -1,4 +1,5 @@
 <?php
+if (!defined('IS_ADMIN_FLAG') && !is_file('includes/application_top.php')) { die('Illegal Access'); }
 /** Tools > Time Clock: hours report + employee list. Admin only. */
 require 'includes/application_top.php';
 global $db, $messageStack;

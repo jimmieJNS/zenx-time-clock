@@ -1,4 +1,5 @@
 <?php
+if (!defined('IS_ADMIN_FLAG') && PHP_SAPI !== 'cli') { die('Illegal Access'); }
 /** zenX Time Clock: filenames + tables (admin). */
 if (!defined('FILENAME_ZENX_TIME_CLOCK')) {
     define('FILENAME_ZENX_TIME_CLOCK', 'zenx_time_clock');

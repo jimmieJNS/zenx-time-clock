@@ -51,3 +51,8 @@ admin layout cleanup — unsaved-changes warning on employee and edit-protection
 ## v1.0.7 (2026-12-23)
 
 Compatibility widened to Zen Cart 2.0.0-2.2.3 (PHP 8.0+). Installer already used direct DB writes. No settings or data changes; upgrade via Plugin Manager as usual and delete the old version folder afterwards.
+
+
+## v1.0.8 (2026-12-30)
+
+- Direct-access guards: opening a plugin PHP file by its web address now shows "Illegal Access" instead of a server error.

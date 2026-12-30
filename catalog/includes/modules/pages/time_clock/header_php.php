@@ -1,4 +1,5 @@
 <?php
+if (!defined('IS_ADMIN_FLAG') && PHP_SAPI !== 'cli') { die('Illegal Access'); }
 /**
  * zenX Time Clock page.
  * URL: index.php?main_page=time_clock (linked from the POS home screen).

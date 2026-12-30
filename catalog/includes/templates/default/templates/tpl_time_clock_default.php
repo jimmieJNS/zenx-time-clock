@@ -1,3 +1,4 @@
+<?php if (!defined('IS_ADMIN_FLAG') && PHP_SAPI !== 'cli') { die('Illegal Access'); } ?>
 <div class="centerColumn" id="timeClock">
     <h1 id="timeClockHeading"><?php echo HEADING_TITLE; ?></h1>
     <p class="lead"><?php echo $zenx_tc_now->format('l, F j, Y — g:i A'); ?> (<?php echo htmlspecialchars(ZenxTimeClockManager::tzName(), ENT_QUOTES, 'UTF-8'); ?>)</p>
